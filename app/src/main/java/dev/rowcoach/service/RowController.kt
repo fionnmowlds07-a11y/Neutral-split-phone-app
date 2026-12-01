@@ -481,6 +481,9 @@ class RowController(
         if (learned !== c) {
             course = courses.save(learned, bumpVersion = false)
         }
+        // Each session's pairs teach the shape once: start the next session with a fresh
+        // estimator (using the updated shape), or its learning would re-count these pairs.
+        passPairs = course?.let { PassPairEstimator(it, ShapeLearner.currentShape(it)) }
     }
 
     // ---- GNSS --------------------------------------------------------------------------------
