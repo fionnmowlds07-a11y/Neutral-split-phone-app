@@ -41,6 +41,10 @@ class CourseTracker(val course: Course) {
     private var candidateSince = 0.0
     private var farSince: Double? = null
     private var onCourse = true
+    private var spins = 0
+    /** Chainage of the turn points: the spin landmark (or course end) and the boathouse (or 0). */
+    private val spinEnd = course.landmarks.firstOrNull { it.kind == LandmarkKind.SPIN }?.chainageM ?: course.lengthM
+    private val homeEnd = course.landmarks.firstOrNull { it.kind == LandmarkKind.BOATHOUSE }?.chainageM ?: 0.0
 
     fun reset() {
         hint = null
@@ -49,6 +53,7 @@ class CourseTracker(val course: Course) {
         distance = 0.0
         heading = Heading.UNKNOWN; candidate = Heading.UNKNOWN
         farSince = null; onCourse = true
+        spins = 0
     }
 
     fun update(f: TrackFix): CoursePosition {
@@ -56,7 +61,9 @@ class CourseTracker(val course: Course) {
         hint = loc.centreSegment
         val prevS = if (kf.initialised) kf.s else null
         kf.update(f.tSec, loc.chainageM, f.accuracyM)
+        val before = heading
         updateHeading(f.tSec, kf.v)
+        if (before != Heading.UNKNOWN && heading != before && nearAnEnd(kf.s)) spins++
         val (lane, offLane) = chooseLane(loc.distToUpLaneM, loc.distToDownLaneM)
         updateOnCourse(f.tSec, offLane, loc.chainageM)
         if (onCourse) prevS?.let { distance += kotlin.math.abs(kf.s - it) }
@@ -71,6 +78,7 @@ class CourseTracker(val course: Course) {
             offLaneM = offLane,
             onCourse = onCourse,
             courseDistanceM = distance,
+            spins = spins,
         )
         position = p
         return p
@@ -120,7 +128,12 @@ class CourseTracker(val course: Course) {
         if (t - since >= OFF_COURSE_HOLD_S) onCourse = false
     }
 
+    /** Turns count as spins only near either end; a flip mid-river (e.g. a drill) doesn't. */
+    private fun nearAnEnd(chainage: Double) =
+        kotlin.math.abs(chainage - spinEnd) < SPIN_RADIUS_M || kotlin.math.abs(chainage - homeEnd) < SPIN_RADIUS_M
+
     companion object {
+        const val SPIN_RADIUS_M = 200.0
         const val HEADING_SPEED = 0.5
         const val HEADING_HOLD_S = 5.0
         const val LANE_AMBIGUOUS_M = 10.0

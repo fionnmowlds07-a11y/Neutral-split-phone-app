@@ -116,4 +116,35 @@ class CourseTrackerTest {
         assertTrue(back.onCourse)
         assertEquals(dist, off[20].courseDistanceM, 1e-9) // no distance accrued while off course
     }
+
+    @Test
+    fun countsSpinsOverTwoLaps() {
+        val lap1 = TrackerFixtures.lap(seed = 1)
+        val t0 = lap1.last().tSec + 30
+        // Easy at the boathouse end then a second lap (time-shifted).
+        val lap2 = TrackerFixtures.lap(seed = 2).map { it.copy(tSec = it.tSec + t0) }
+        val pos = run(lap1 + lap2)
+        // Spin at O'Briensbridge, turn at the boathouse, spin again: three turns.
+        assertEquals(3, pos.last().spins)
+        val turnT = pos.first { it.rawChainageM > 2950 }.tSec
+        // Spin registered within 10 s of the boat actually turning (after the 20 s pause).
+        val spunAt = pos.first { it.spins == 1 }.tSec
+        assertTrue("spun at $spunAt, turn $turnT", spunAt - (turnT + 20) < 15)
+    }
+
+    @Test
+    fun headingFlipMidRiverIsNotASpin() {
+        val tr = CourseTracker(TrackerFixtures.course)
+        var t = 0.0
+        fun go(from: Double, to: Double) {
+            val step = if (to > from) 4.0 else -4.0
+            var y = from
+            while ((step > 0 && y < to) || (step < 0 && y > to)) {
+                val p = Geo.ll(TrackerFixtures.centre(y) + 20, y); tr.update(TrackFix(t, p.lat, p.lon, 3.0)); t += 1; y += step
+            }
+        }
+        go(800.0, 1500.0); go(1500.0, 1200.0)
+        assertEquals(0, tr.position!!.spins)
+        assertEquals(Heading.DOWN, tr.position!!.heading)
+    }
 }
