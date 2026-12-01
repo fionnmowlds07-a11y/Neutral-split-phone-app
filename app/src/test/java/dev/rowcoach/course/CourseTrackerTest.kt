@@ -127,13 +127,16 @@ class CourseTrackerTest {
         // Spin at O'Briensbridge, turn at the boathouse, spin again: three turns.
         assertEquals(3, pos.last().spins)
         val turnT = pos.first { it.rawChainageM > 2950 }.tSec
-        // Spin registered within 10 s of the boat actually turning (after the 20 s pause).
+        // The lap count confirms the turn once the boat is 500 m back down (~2 min at 4 m/s)…
         val spunAt = pos.first { it.spins == 1 }.tSec
-        assertTrue("spun at $spunAt, turn $turnT", spunAt - (turnT + 20) < 15)
+        assertTrue("spun at $spunAt, turn $turnT", spunAt - (turnT + 20) in 100.0..160.0)
+        // …while the heading (the fast signal) has already flipped within ~10 s of moving off.
+        val headingDownAt = pos.first { it.tSec > turnT && it.heading == Heading.DOWN }.tSec
+        assertTrue("heading at $headingDownAt", headingDownAt - (turnT + 20) < 15)
     }
 
     @Test
-    fun headingFlipMidRiverIsNotASpin() {
+    fun shortBackDownMidRiverIsNotATurn() {
         val tr = CourseTracker(TrackerFixtures.course)
         var t = 0.0
         fun go(from: Double, to: Double) {
@@ -143,8 +146,64 @@ class CourseTrackerTest {
                 val p = Geo.ll(TrackerFixtures.centre(y) + 20, y); tr.update(TrackFix(t, p.lat, p.lon, 3.0)); t += 1; y += step
             }
         }
-        go(800.0, 1500.0); go(1500.0, 1200.0)
+        go(800.0, 1100.0); go(1100.0, 900.0) // 300 m then back down 200 m (a drill), under the 500 m pass minimum
         assertEquals(0, tr.position!!.spins)
         assertEquals(Heading.DOWN, tr.position!!.heading)
+    }
+
+    @Test
+    fun repositioningAtTheSpinIsOneTurn() {
+        val lap = TrackerFixtures.lap().toMutableList()
+        // Insert a back-down of ~40 m and forward again just before the spin.
+        val i = lap.indexOfFirst { it.tSec > 0 && Geo.ll(0.0, 0.0).let { _ -> true } && it.let { f -> TrackerFixtures.course.locate(LatLon(f.lat, f.lon)).chainageM > 2900 } }
+        val t0 = lap[i].tSec
+        val extra = (0 until 20).map { k ->
+            val y = 2900.0 - (if (k < 10) k * 4.0 else (20 - k) * 4.0)
+            Geo.ll(TrackerFixtures.centre(y) + 20, y).let { TrackFix(t0 + k * 2.0 / 20, it.lat, it.lon, 3.0) }
+        }
+        val shifted = lap.subList(0, i) + extra.mapIndexed { k, f -> f.copy(tSec = t0 + k) } +
+            lap.subList(i, lap.size).map { it.copy(tSec = it.tSec + 20) }
+        assertEquals(1, run(shifted).last().spins)
+    }
+
+    @Test
+    fun paddlingBackToThePontoonIsNotALap() {
+        val tr = CourseTracker(TrackerFixtures.course)
+        var t = 0.0
+        fun go(from: Double, to: Double) {
+            val step = if (to > from) 4.0 else -4.0
+            var y = from
+            while ((step > 0 && y < to) || (step < 0 && y > to)) {
+                val p = Geo.ll(TrackerFixtures.centre(y) + 20, y); tr.update(TrackFix(t, p.lat, p.lon, 3.0)); t += 1; y += step
+            }
+        }
+        go(20.0, 2900.0); go(2900.0, 20.0); go(20.0, 320.0) // full lap, then 300 m back up to the pontoon
+        assertEquals(1, tr.position!!.spins)
+    }
+
+    @Test
+    fun spinShortOfTheEndCounts() {
+        val tr = CourseTracker(TrackerFixtures.course)
+        var t = 0.0
+        fun go(from: Double, to: Double) {
+            val step = if (to > from) 4.0 else -4.0
+            var y = from
+            while ((step > 0 && y < to) || (step < 0 && y > to)) {
+                val p = Geo.ll(TrackerFixtures.centre(y) + 20, y); tr.update(TrackFix(t, p.lat, p.lon, 3.0)); t += 1; y += step
+            }
+        }
+        go(20.0, 2600.0); go(2600.0, 20.0) // spun at 2.6 km, well short of the 3 km end
+        assertEquals(1, tr.position!!.spins)
+    }
+
+    @Test
+    fun watchPausedThroughTheSpinStillCountsIt() {
+        val lap = TrackerFixtures.lap(dt = 4.0)
+        // Watch paused at the spin (stopped) until 350 m into the way back.
+        val gapped = lap.filterNot { f ->
+            val c = TrackerFixtures.course.locate(LatLon(f.lat, f.lon)).chainageM
+            c > 2950 && f.tSec < lap.last().tSec - (2650 / 4.0)
+        }
+        assertEquals(1, run(gapped).last().spins)
     }
 }
