@@ -26,7 +26,8 @@ class PassPairEstimator(
     private val windowSec: Double = 60 * 60.0,
 ) {
     data class BinPass(val heading: Heading, val tEnd: Double, val speed: Double, val spm: Double, val durationSec: Double)
-    data class Pair(val t: Double, val bin: Int, val u: Double)
+    /** One matched up/down pair: [uk] is the measured local current U·k(s) at [chainageM]; [u] = uk / k(s). */
+    data class Pair(val t: Double, val bin: Int, val chainageM: Double, val uk: Double, val u: Double)
 
     private val nBins = maxOf(1, Math.ceil(course.lengthM / binM).toInt())
     private val latest = Array(nBins) { mutableMapOf<Heading, BinPass>() }
@@ -75,8 +76,8 @@ class PassPairEstimator(
         val up = if (pass.heading == Heading.UP) pass else other
         val down = if (pass.heading == Heading.DOWN) pass else other
         val centre = (accBin + 0.5) * binM
-        val u = (down.speed - up.speed) / 2 / shape.at(centre)
-        return Pair(pass.tEnd, accBin, u).also { pairs += it }
+        val uk = (down.speed - up.speed) / 2
+        return Pair(pass.tEnd, accBin, centre, uk, uk / shape.at(centre)).also { pairs += it }
     }
 
     /** Combined estimate from pairs in the last [windowSec], or null with fewer than 2 pairs. */

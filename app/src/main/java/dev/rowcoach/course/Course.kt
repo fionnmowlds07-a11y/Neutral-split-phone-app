@@ -22,6 +22,12 @@ data class Course(
     val downLane: Polyline? = null,
     val landmarks: List<Landmark> = emptyList(),
     val notes: String = "",
+    /**
+     * Learned relative current speed along the course, k(s) (#14), in [currentShapeBinM] bins,
+     * or null until learned. Stored with the course because it's a property of the river.
+     */
+    val currentShape: List<Double>? = null,
+    val currentShapeBinM: Double = 100.0,
 ) {
     init {
         require(upLane != null || downLane != null) { "A course needs at least one lane" }
@@ -71,6 +77,8 @@ data class Course(
             "upLane" to upLane?.let(::encodeLine),
             "downLane" to downLane?.let(::encodeLine),
             "landmarks" to landmarks.map { mapOf("name" to it.name, "chainageM" to round1(it.chainageM), "kind" to it.kind.name) },
+            "currentShape" to currentShape?.map { Math.round(it * 1000) / 1000.0 },
+            "currentShapeBinM" to currentShapeBinM,
         ),
     )
 
@@ -96,6 +104,8 @@ data class Course(
                 notes = m["notes"] as? String ?: "",
                 upLane = decodeLine(m["upLane"]),
                 downLane = decodeLine(m["downLane"]),
+                currentShape = (m["currentShape"] as? List<Double>),
+                currentShapeBinM = (m["currentShapeBinM"] as? Double) ?: 100.0,
                 landmarks = (m["landmarks"] as? List<Map<String, Any?>>).orEmpty().map {
                     Landmark(it["name"] as String, it["chainageM"] as Double, LandmarkKind.valueOf(it["kind"] as String))
                 },
