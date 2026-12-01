@@ -1,0 +1,300 @@
+package dev.rowcoach.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.clickable
+import dev.rowcoach.workout.WState
+import dev.rowcoach.workout.Workout
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.rowcoach.RowCoachApp
+import dev.rowcoach.data.AppSettings
+import dev.rowcoach.data.Metric
+import dev.rowcoach.physics.DriftCalibrator
+import dev.rowcoach.physics.formatElapsed
+import dev.rowcoach.physics.formatSplit
+import dev.rowcoach.physics.splitSecondsPer500
+import dev.rowcoach.service.CalState
+import dev.rowcoach.service.RowLive
+import kotlinx.coroutines.launch
+
+fun metricValue(m: Metric, s: RowLive): String = when (m) {
+    Metric.WATER_SPLIT -> formatSplit(splitSecondsPer500(s.waterSpeed))
+    Metric.GROUND_SPLIT -> formatSplit(splitSecondsPer500(s.groundSpeed))
+    Metric.SPM -> s.spm?.let { "%.0f".format(it) } ?: "--"
+    Metric.WATER_SPEED -> "%.2f".format(s.waterSpeed)
+    Metric.GROUND_SPEED -> "%.2f".format(s.groundSpeed)
+    Metric.ELAPSED -> formatElapsed(s.elapsedSec)
+    Metric.WATER_DIST -> "%.0f".format(s.waterDistanceM)
+    Metric.GROUND_DIST -> "%.0f".format(s.groundDistanceM)
+    Metric.DPS -> s.spm?.takeIf { it > 5 }?.let { "%.1f".format(s.waterSpeed * 60 / it) } ?: "--"
+    Metric.CURRENT -> s.current?.let { "%.2f".format(it.norm) } ?: "--"
+}
+
+/** Everything the water screen can ask for; lets the UI be rendered with fake data. */
+interface RowActions {
+    fun cycleTile(i: Int)
+    fun startCalibration()
+    fun cancelCalibration()
+    fun acceptCalibration(r: DriftCalibrator.Result)
+    fun clearCurrent()
+    fun startRecording()
+    fun stopRecording()
+    fun armWorkout(w: Workout)
+    fun goWorkout(countdownSec: Int)
+    fun openPiece()
+    fun endPiece()
+    fun skipRest()
+    fun endWorkout()
+    fun dismissWorkout()
+    fun saveWorkout(w: Workout)
+    fun deleteWorkout(w: Workout)
+}
+
+@Composable
+fun RowScreen(settings: AppSettings) {
+    KeepScreenOn()
+    val app = RowCoachApp.instance
+    val ctl = app.row
+    val s by ctl.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    val actions = remember(settings) {
+        object : RowActions {
+            override fun cycleTile(i: Int) {
+                val all = Metric.entries
+                val t = settings.tiles.toMutableList()
+                t[i] = all[(all.indexOf(t[i]) + 1) % all.size]
+                scope.launch { app.settings.setTiles(t) }
+            }
+            override fun startCalibration() { ctl.startCalibration() }
+            override fun cancelCalibration() { ctl.cancelCalibration() }
+            override fun acceptCalibration(r: DriftCalibrator.Result) { ctl.acceptCalibration(r) }
+            override fun clearCurrent() { ctl.clearCurrent() }
+            override fun startRecording() { ctl.startRecording() }
+            override fun stopRecording() { ctl.stopRecording() }
+            override fun armWorkout(w: Workout) { ctl.armWorkout(w) }
+            override fun goWorkout(countdownSec: Int) { ctl.goWorkout(countdownSec) }
+            override fun openPiece() { ctl.openPiece() }
+            override fun endPiece() { ctl.endPiece() }
+            override fun skipRest() { ctl.skipRest() }
+            override fun endWorkout() { ctl.endWorkout() }
+            override fun dismissWorkout() { ctl.dismissWorkout() }
+            override fun saveWorkout(w: Workout) { scope.launch { app.settings.saveWorkout(w) } }
+            override fun deleteWorkout(w: Workout) { scope.launch { app.settings.deleteWorkout(w) } }
+        }
+    }
+    RowScreenContent(s, settings, actions)
+}
+
+@Composable
+fun RowScreenContent(s: RowLive, settings: AppSettings, actions: RowActions, initialPicker: Boolean = false, pickerInBuilder: Boolean = false) {
+    fun cycle(i: Int) = actions.cycleTile(i)
+    val ctl = actions
+    var picker by remember { mutableStateOf(initialPicker) }
+    val ws = s.workout
+    val water = settings.pieceUsesWater
+    Box(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
+        Column(Modifier.fillMaxSize().padding(4.dp)) {
+            StatusBar(s) { ctl.startCalibration() }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (ws) {
+                    is WState.Ready -> ReadyPanel(ws.workout)
+                    is WState.Countdown -> CountdownPanel(ws)
+                    is WState.Rest -> RestPanel(ws, water)
+                    is WState.Done -> DonePanel(ws, water)
+                    else -> Column(Modifier.fillMaxSize()) {
+                        if (ws is WState.Work) PieceBar(ws)
+                        if (ws is WState.Idle) ws.last?.let { LastPieceStrip(it, water) }
+                        Tiles(s, settings, Modifier.weight(1f).fillMaxWidth(), ::cycle)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth()) {
+                when (ws) {
+                    is WState.Ready -> {
+                        ChunkyButton("CANCEL", Modifier.weight(0.8f), filled = false, color = Dim) { ctl.dismissWorkout() }
+                        ChunkyButton("GO IN\n10 s", Modifier.weight(1f), filled = false, color = Good) { ctl.goWorkout(10) }
+                        ChunkyButton("GO", Modifier.weight(1f), color = Good) { ctl.goWorkout(0) }
+                    }
+                    is WState.Countdown ->
+                        ChunkyButton("CANCEL", Modifier.weight(1f), filled = false, color = Dim) { ctl.endWorkout() }
+                    is WState.Work -> if (ws.total == 0) {
+                        ChunkyButton("STOP PIECE", Modifier.weight(1f), color = Warn) { ctl.endPiece() }
+                    } else {
+                        ChunkyButton("HOLD TO END\nWORKOUT", Modifier.weight(1f), filled = false, color = Warn, onLongClick = { ctl.endWorkout() }) {}
+                        ChunkyButton("HOLD TO END\nPIECE", Modifier.weight(1f), filled = false, color = Accent, onLongClick = { ctl.endPiece() }) {}
+                    }
+                    is WState.Rest -> {
+                        ChunkyButton("HOLD TO END\nWORKOUT", Modifier.weight(1f), filled = false, color = Warn, onLongClick = { ctl.endWorkout() }) {}
+                        ChunkyButton("GO NOW", Modifier.weight(1f), color = Good) { ctl.skipRest() }
+                    }
+                    is WState.Done -> {
+                        ChunkyButton("CLOSE", Modifier.weight(1f), color = Accent) { ctl.dismissWorkout() }
+                        ChunkyButton("HOLD TO\nSTOP", Modifier.weight(1f), color = Warn, onLongClick = { ctl.stopRecording() }) {}
+                    }
+                    is WState.Idle -> if (s.recording) {
+                        ChunkyButton("WORKOUTS", Modifier.weight(1f), filled = false) { picker = true }
+                        ChunkyButton("PIECE", Modifier.weight(1f), color = Accent) { ctl.openPiece() }
+                        ChunkyButton("HOLD TO\nSTOP", Modifier.weight(1f), color = Warn, onLongClick = { ctl.stopRecording() }) {}
+                    } else {
+                        ChunkyButton("DRIFT\nCALIBRATE", Modifier.weight(1f), filled = false) { ctl.startCalibration() }
+                        ChunkyButton("WORKOUTS", Modifier.weight(1f), filled = false) { picker = true }
+                        ChunkyButton("START", Modifier.weight(1f), color = Good) { ctl.startRecording() }
+                    }
+                }
+            }
+        }
+        if (picker) {
+            WorkoutPicker(
+                saved = settings.savedWorkouts,
+                onPick = { ctl.armWorkout(it); picker = false },
+                onSave = { ctl.saveWorkout(it) },
+                onDelete = { ctl.deleteWorkout(it) },
+                onClose = { picker = false },
+                startInBuilder = pickerInBuilder,
+            )
+        }
+        CalibrationOverlay(s, actions)
+    }
+}
+
+@Composable
+private fun Tiles(s: RowLive, settings: AppSettings, modifier: Modifier, cycle: (Int) -> Unit) {
+    BoxWithConstraints(modifier) {
+        val landscape = maxWidth > maxHeight
+        val t = settings.tiles
+        if (landscape) {
+            Row(Modifier.fillMaxSize()) {
+                BigTile(t[0].label, metricValue(t[0], s), Modifier.weight(1.4f).fillMaxSize(), Accent) { cycle(0) }
+                Column(Modifier.weight(1f).fillMaxSize()) {
+                    for (i in 1..3) BigTile(t[i].label, metricValue(t[i], s), Modifier.weight(1f).fillMaxWidth()) { cycle(i) }
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                BigTile(t[0].label, metricValue(t[0], s), Modifier.weight(1.5f).fillMaxWidth(), Accent) { cycle(0) }
+                BigTile(t[1].label, metricValue(t[1], s), Modifier.weight(1.2f).fillMaxWidth()) { cycle(1) }
+                Row(Modifier.weight(1f).fillMaxWidth()) {
+                    BigTile(t[2].label, metricValue(t[2], s), Modifier.weight(1f).fillMaxSize()) { cycle(2) }
+                    BigTile(t[3].label, metricValue(t[3], s), Modifier.weight(1f).fillMaxSize()) { cycle(3) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusBar(s: RowLive, onCurrentTap: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        val acc = s.accuracyM
+        val gpsColor = when {
+            !s.hasFix || acc == null -> Warn
+            acc <= 5f -> Good
+            acc <= 12f -> Accent
+            else -> Warn
+        }
+        Box(Modifier.size(12.dp).background(gpsColor, CircleShape))
+        Text(
+            if (!s.hasFix) " Waiting for GPS…" else " GPS ±%.0fm".format(acc ?: 0f),
+            color = Dim, fontSize = 14.sp,
+        )
+        Spacer(Modifier.weight(1f))
+        val c = s.current
+        Text(
+            if (c == null) "No current set — drift to calibrate"
+            else "Current %.2f m/s → %03.0f°".format(c.norm, c.bearingDeg),
+            color = if (c == null) Warn else Dim, fontSize = 14.sp,
+            modifier = Modifier.clickable(onClick = onCurrentTap),
+        )
+        if (s.recording) {
+            Box(Modifier.padding(start = 8.dp).size(12.dp).background(Warn, CircleShape))
+        }
+    }
+}
+
+@Composable
+private fun CalibrationOverlay(s: RowLive, ctl: RowActions) {
+    val cal = s.cal
+    if (cal is CalState.Idle) return
+    Box(Modifier.fillMaxSize().background(Color(0xF2000000)).padding(20.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            when (cal) {
+                is CalState.Running -> {
+                    Text("DRIFT", color = Accent, fontSize = 32.sp, fontWeight = FontWeight.Black)
+                    Text(
+                        "Stop rowing. Sit still, blades off the water, and let the boat drift with the stream.",
+                        color = Color.White, fontSize = 20.sp, textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        "%d".format((cal.totalSec - cal.elapsedSec).coerceAtLeast(0.0).toInt()),
+                        color = Color.White, fontSize = 120.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
+                    )
+                    LinearProgressIndicator(
+                        progress = { (cal.elapsedSec / cal.totalSec).toFloat().coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(10.dp), color = Accent,
+                    )
+                    Text("${cal.fixes} GPS fixes", color = Dim)
+                    Text(
+                        "Wind pushes the boat too — calibrate when it's calm, or the current will include the wind.",
+                        color = Dim, fontSize = 14.sp, textAlign = TextAlign.Center,
+                    )
+                    ChunkyButton("CANCEL", Modifier.fillMaxWidth(), filled = false) { ctl.cancelCalibration() }
+                }
+                is CalState.Done -> {
+                    val r = cal.result
+                    Text(if (r.ok) "CURRENT MEASURED" else "CHECK RESULT", color = if (r.ok) Good else Warn, fontSize = 28.sp, fontWeight = FontWeight.Black)
+                    Text(
+                        "%.2f m/s".format(r.speed),
+                        color = Color.White, fontSize = 72.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
+                    )
+                    Text("flowing towards %03.0f°  (±%.2f m/s)".format(r.towardsDeg, r.stdErr), color = Color.White, fontSize = 20.sp)
+                    Text("${r.samples} fixes over %.0f s".format(r.durationSec), color = Dim)
+                    r.reason?.let { Text(it, color = Warn, fontSize = 18.sp, textAlign = TextAlign.Center) }
+                    Row(Modifier.fillMaxWidth()) {
+                        ChunkyButton("RETRY", Modifier.weight(1f), filled = false) { ctl.startCalibration() }
+                        ChunkyButton(
+                            if (r.ok) "USE" else "USE ANYWAY", Modifier.weight(1f),
+                            color = if (r.ok) Good else Accent,
+                        ) { ctl.acceptCalibration(r) }
+                    }
+                    Row(Modifier.fillMaxWidth()) {
+                        ChunkyButton("CANCEL", Modifier.weight(1f), filled = false, color = Dim) { ctl.cancelCalibration() }
+                        if (s.current != null) {
+                            ChunkyButton("CLEAR CURRENT", Modifier.weight(1f), filled = false, color = Warn) {
+                                ctl.clearCurrent(); ctl.cancelCalibration()
+                            }
+                        }
+                    }
+                }
+                CalState.Idle -> {}
+            }
+        }
+    }
+}

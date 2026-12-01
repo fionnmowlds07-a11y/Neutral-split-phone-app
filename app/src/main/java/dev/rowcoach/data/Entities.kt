@@ -1,0 +1,75 @@
+package dev.rowcoach.data
+
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "sessions")
+data class SessionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val startMs: Long,
+    val endMs: Long? = null,
+    val durationSec: Double = 0.0,
+    /** GPS distance over ground. */
+    val distanceM: Double = 0.0,
+    /** Through-water distance (current removed). */
+    val waterDistanceM: Double? = null,
+    val strokes: Int = 0,
+    val avgSpm: Double? = null,
+    /** Current vector in force at the end of the session (m/s, towards bearing). */
+    val currentSpeed: Double? = null,
+    val currentTowardsDeg: Double? = null,
+)
+
+/** 1 Hz GPS samples. */
+@Entity(
+    tableName = "samples",
+    foreignKeys = [ForeignKey(SessionEntity::class, ["id"], ["sessionId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("sessionId")],
+)
+data class SampleEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sessionId: Long,
+    val tMs: Long,
+    val elapsedSec: Double,
+    val lat: Double? = null,
+    val lon: Double? = null,
+    val accuracyM: Float? = null,
+    val groundSpeed: Double? = null,
+    val waterSpeed: Double? = null,
+    val spm: Double? = null,
+    val distanceM: Double = 0.0,
+    val waterDistanceM: Double? = null,
+    val currentE: Double? = null,
+    val currentN: Double? = null,
+    val drifting: Boolean = false,
+    /** Index of the piece this sample belongs to, null when not in a piece. */
+    val piece: Int? = null,
+)
+
+/** One completed piece of a workout (or an open Just Row piece). */
+@Entity(
+    tableName = "pieces",
+    foreignKeys = [ForeignKey(SessionEntity::class, ["id"], ["sessionId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("sessionId")],
+)
+data class PieceEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sessionId: Long,
+    val idx: Int,
+    val workoutName: String?,
+    /** DISTANCE, TIME or OPEN. */
+    val kind: String,
+    /** Target metres or seconds; 0 for open pieces. */
+    val target: Double,
+    val startElapsedSec: Double,
+    val durationSec: Double,
+    val groundM: Double,
+    val waterM: Double,
+    val strokes: Double,
+) {
+    val waterSplit get() = if (waterM > 10) durationSec / waterM * 500 else null
+    val groundSplit get() = if (groundM > 10) durationSec / groundM * 500 else null
+    val avgSpm get() = if (durationSec > 1) strokes / durationSec * 60 else null
+}
