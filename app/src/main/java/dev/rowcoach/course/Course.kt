@@ -30,6 +30,25 @@ data class Course(
     /** Upstream-oriented centreline; chainage is measured along it from the boathouse end. */
     val centreline: Polyline by lazy { Centreline.build(upLane, downLane) }
 
+    /** Length of the course along the centreline, metres (boathouse → spin end). */
+    val lengthM: Double get() = centreline.length
+
+    /**
+     * Where [p] is on the course. Chainage is shared by both lanes because both are projected
+     * onto the same centreline, so "1,500 m" is the same place on the river whichever lane
+     * you're in. [hint] is the centreline segment from the previous call, for fast tracking.
+     */
+    fun locate(p: LatLon, hint: Int? = null): CourseLocation {
+        val c = centreline.project(p, hint)
+        return CourseLocation(
+            chainageM = c.along,
+            crossFromCentreM = c.cross,
+            centreSegment = c.segment,
+            distToUpLaneM = upLane?.project(p)?.cross?.let(Math::abs),
+            distToDownLaneM = downLane?.project(p)?.cross?.let(Math::abs),
+        )
+    }
+
     fun toJson(): String = Json.write(
         mapOf(
             "format" to "rowcoach-course",
@@ -73,3 +92,13 @@ data class Course(
         }
     }
 }
+
+data class CourseLocation(
+    /** Metres along the centreline from the boathouse end. */
+    val chainageM: Double,
+    /** Signed distance from the centreline; + = right of the upstream direction. */
+    val crossFromCentreM: Double,
+    val centreSegment: Int,
+    val distToUpLaneM: Double?,
+    val distToDownLaneM: Double?,
+)
