@@ -46,6 +46,12 @@ data class SampleEntity(
     val drifting: Boolean = false,
     /** Index of the piece this sample belongs to, null when not in a piece. */
     val piece: Int? = null,
+    /** Course position (#13), null when no course is active. Added in DB version 2. */
+    val chainageM: Double? = null,
+    val crossTrackM: Double? = null,
+    /** "UP" or "DOWN" lane. */
+    val lane: String? = null,
+    val onCourse: Boolean? = null,
 )
 
 /** One completed piece of a workout (or an open Just Row piece). */

@@ -23,13 +23,14 @@ object Exporters {
         "rowcoach_${fileStamp.format(Instant.ofEpochMilli(s.startMs))}"
 
     fun samplesCsv(samples: List<SampleEntity>): String = buildString {
-        appendLine("time_utc,elapsed_s,lat,lon,accuracy_m,gps_speed_mps,water_speed_mps,spm,gps_dist_m,water_dist_m,current_e_mps,current_n_mps,drifting,piece")
+        appendLine("time_utc,elapsed_s,lat,lon,accuracy_m,gps_speed_mps,water_speed_mps,spm,gps_dist_m,water_dist_m,current_e_mps,current_n_mps,drifting,piece,chainage_m,cross_track_m,lane,on_course")
         for (s in samples) {
             appendLine(
                 listOf(
                     iso(s.tMs), f(s.elapsedSec, 2), f(s.lat, 7), f(s.lon, 7), f(s.accuracyM?.toDouble(), 1),
                     f(s.groundSpeed), f(s.waterSpeed), f(s.spm, 1), f(s.distanceM, 1), f(s.waterDistanceM, 1),
                     f(s.currentE), f(s.currentN), if (s.drifting) "1" else "0", s.piece?.let { (it + 1).toString() } ?: "",
+                    f(s.chainageM, 1), f(s.crossTrackM, 1), s.lane ?: "", s.onCourse?.let { if (it) "1" else "0" } ?: "",
                 ).joinToString(","),
             )
         }

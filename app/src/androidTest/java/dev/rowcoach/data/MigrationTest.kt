@@ -1,0 +1,31 @@
+package dev.rowcoach.data
+
+import androidx.room.testing.MigrationTestHelper
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Room migration checks against the exported schemas (run on a device: ./gradlew connectedAndroidTest). */
+@RunWith(AndroidJUnit4::class)
+class MigrationTest {
+    @get:Rule
+    val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), RowDb::class.java)
+
+    @Test
+    fun v1SessionsAndSamplesSurviveV2() {
+        helper.createDatabase("m.db", 1).use { db ->
+            db.execSQL("INSERT INTO sessions (id, startMs, durationSec, distanceM, strokes) VALUES (1, 0, 600, 2500, 240)")
+            db.execSQL("INSERT INTO samples (sessionId, tMs, elapsedSec, distanceM, drifting) VALUES (1, 0, 0, 0, 0)")
+        }
+        helper.runMigrationsAndValidate("m.db", 2, true, RowDb.MIGRATION_1_2).use { db ->
+            db.query("SELECT COUNT(*), MAX(chainageM) FROM samples").use { c ->
+                c.moveToFirst()
+                assertEquals(1, c.getInt(0))
+                assertEquals(true, c.isNull(1))
+            }
+        }
+    }
+}

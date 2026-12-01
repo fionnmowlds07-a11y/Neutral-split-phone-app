@@ -8,6 +8,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -39,13 +41,25 @@ interface SessionDao {
 
 @Database(
     entities = [SessionEntity::class, SampleEntity::class, PieceEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class RowDb : RoomDatabase() {
     abstract fun dao(): SessionDao
 
     companion object {
-        fun create(ctx: Context) = Room.databaseBuilder(ctx, RowDb::class.java, "rowcoach.db").build()
+        fun create(ctx: Context) = Room.databaseBuilder(ctx, RowDb::class.java, "rowcoach.db")
+            .addMigrations(MIGRATION_1_2)
+            .build()
+
+        /** v2 (#13): course position on each sample. Nullable columns, so old rows stay valid. */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE samples ADD COLUMN chainageM REAL")
+                db.execSQL("ALTER TABLE samples ADD COLUMN crossTrackM REAL")
+                db.execSQL("ALTER TABLE samples ADD COLUMN lane TEXT")
+                db.execSQL("ALTER TABLE samples ADD COLUMN onCourse INTEGER")
+            }
+        }
     }
 }

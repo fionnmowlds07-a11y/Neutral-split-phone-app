@@ -484,6 +484,10 @@ class RowController(
                 currentE = c.e, currentN = c.n,
                 drifting = drifting,
                 piece = (engine.state as? WState.Work)?.index,
+                chainageM = cp?.chainageM,
+                crossTrackM = cp?.crossFromCentreM,
+                lane = cp?.lane?.name,
+                onCourse = cp?.onCourse,
             )
             if (pending.size >= 10) flush()
         }
