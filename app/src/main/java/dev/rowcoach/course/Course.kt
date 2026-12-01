@@ -27,6 +27,9 @@ data class Course(
         require(upLane != null || downLane != null) { "A course needs at least one lane" }
     }
 
+    /** Upstream-oriented centreline; chainage is measured along it from the boathouse end. */
+    val centreline: Polyline by lazy { Centreline.build(upLane, downLane) }
+
     fun toJson(): String = Json.write(
         mapOf(
             "format" to "rowcoach-course",
