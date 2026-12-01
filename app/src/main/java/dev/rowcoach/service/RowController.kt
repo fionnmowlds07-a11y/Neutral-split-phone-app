@@ -177,6 +177,9 @@ class RowController(
             course = s.activeCourseId?.let { courses.get(it) }
             tracker = course?.let(::CourseTracker)
             lastCourseDist = null
+            // The piece-distance basis may have changed (GPS <-> along-river); don't let the
+            // "never go backwards" clamp hold the old basis.
+            lastProg = null
             val c = course
             _state.update { it.copy(courseName = c?.name, courseLengthM = c?.lengthM) }
         }
