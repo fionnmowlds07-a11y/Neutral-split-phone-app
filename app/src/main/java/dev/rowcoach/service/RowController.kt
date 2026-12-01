@@ -51,7 +51,15 @@ import kotlinx.coroutines.runBlocking
 sealed interface CalState {
     data object Idle : CalState
     data class Running(val elapsedSec: Double, val totalSec: Int, val fixes: Int) : CalState
-    data class Done(val result: DriftCalibrator.Result) : CalState
+    /**
+     * Drift finished. On a course, [alongRiverMps] is the part that's current (flowing
+     * downstream, +) and [crossRiverMps] the sideways part, mostly wind (#14).
+     */
+    data class Done(
+        val result: DriftCalibrator.Result,
+        val alongRiverMps: Double? = null,
+        val crossRiverMps: Double? = null,
+    ) : CalState
 }
 
 data class RowLive(
@@ -499,7 +507,12 @@ class RowController(
             val el = t - t0
             cal = if (el >= cal.totalSec) {
                 calStartT = null
-                CalState.Done(calibrator.result())
+                val res = calibrator.result()
+                val c = course; val pos = tracker?.position
+                if (c != null && pos != null && pos.onCourse) {
+                    val d = DriftToU.estimate(res, pos.chainageM, c, ShapeLearner.currentShape(c))
+                    CalState.Done(res, d.alongRiverMps, d.crossRiverMps)
+                } else CalState.Done(res)
             } else {
                 CalState.Running(el, cal.totalSec, calibrator.count)
             }

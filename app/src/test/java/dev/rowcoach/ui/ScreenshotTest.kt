@@ -114,6 +114,21 @@ class ScreenshotTest {
         RowScreenContent(rowing.copy(recording = false, cal = CalState.Done(r)), AppSettings(), noop)
     }
 
+    @Test fun driftResultOnCourse() = frame {
+        val r = DriftCalibrator.Result(Vec2(0.12, -0.38), 0.04, 31, 30.0, ok = true, reason = null)
+        RowScreenContent(rowing.copy(recording = false, cal = CalState.Done(r, alongRiverMps = 0.38, crossRiverMps = 0.12)), AppSettings(), noop)
+    }
+
+    @Test fun riverCurrentMeasured() = frame {
+        val u = dev.rowcoach.current.UEstimate(0.42, 0.05, dev.rowcoach.current.CurrentMethod.PASSES)
+        RowScreenContent(rowing.copy(riverCurrent = u), AppSettings(), noop)
+    }
+
+    @Test fun riverCurrentSlack() = frame {
+        val u = dev.rowcoach.current.UEstimate(0.03, 0.06, dev.rowcoach.current.CurrentMethod.PASSES)
+        RowScreenContent(rowing.copy(riverCurrent = u), AppSettings(), noop)
+    }
+
     private val start = 1764518400000L // 30 Nov 2025 16:00Z
 
     @Test fun history() = frame {

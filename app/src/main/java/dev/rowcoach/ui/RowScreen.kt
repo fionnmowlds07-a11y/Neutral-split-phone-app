@@ -257,6 +257,27 @@ private fun Tiles(s: RowLive, settings: AppSettings, modifier: Modifier, cycle: 
     }
 }
 
+/**
+ * Status-bar current readout. On a course: today's along-river current with its uncertainty and
+ * source; "no measurable current" when it's within the noise (the usual state on this reach
+ * outside spills, per the watch history in #14).
+ */
+fun currentLabel(s: RowLive): String {
+    val u = s.riverCurrent
+    if (u != null) {
+        val source = when (u.method) {
+            dev.rowcoach.current.CurrentMethod.DRIFT -> "drift"
+            dev.rowcoach.current.CurrentMethod.PASSES -> "passes"
+            dev.rowcoach.current.CurrentMethod.GAUGE -> "gauge"
+            dev.rowcoach.current.CurrentMethod.NONE -> ""
+        }
+        return if (kotlin.math.abs(u.u) < maxOf(0.05, 2 * u.sigma)) "No measurable current (±%.2f) · %s".format(u.sigma, source)
+        else "River ↓ %.2f ± %.2f m/s · %s".format(u.u, u.sigma, source)
+    }
+    val c = s.current ?: return "No current set — drift to calibrate"
+    return "Current %.2f m/s → %03.0f°".format(c.norm, c.bearingDeg)
+}
+
 @Composable
 private fun StatusBar(s: RowLive, onCurrentTap: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -273,11 +294,9 @@ private fun StatusBar(s: RowLive, onCurrentTap: () -> Unit) {
             color = Dim, fontSize = 14.sp,
         )
         Spacer(Modifier.weight(1f))
-        val c = s.current
         Text(
-            if (c == null) "No current set — drift to calibrate"
-            else "Current %.2f m/s → %03.0f°".format(c.norm, c.bearingDeg),
-            color = if (c == null) Warn else Dim, fontSize = 14.sp,
+            currentLabel(s),
+            color = if (s.current == null && s.riverCurrent == null) Warn else Dim, fontSize = 14.sp,
             modifier = Modifier.clickable(onClick = onCurrentTap),
         )
         if (s.recording) {
@@ -321,7 +340,24 @@ private fun CalibrationOverlay(s: RowLive, ctl: RowActions) {
                         "%.2f m/s".format(r.speed),
                         color = Color.White, fontSize = 72.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
                     )
-                    Text("flowing towards %03.0f°  (±%.2f m/s)".format(r.towardsDeg, r.stdErr), color = Color.White, fontSize = 20.sp)
+                    if (cal.alongRiverMps != null && cal.crossRiverMps != null) {
+                        Text(
+                            "Along the river: %.2f m/s %s  (±%.2f)".format(
+                                kotlin.math.abs(cal.alongRiverMps), if (cal.alongRiverMps >= 0) "downstream" else "upstream", r.stdErr,
+                            ),
+                            color = Color.White, fontSize = 20.sp,
+                        )
+                        Text(
+                            "Sideways (wind push): %.2f m/s — not used".format(cal.crossRiverMps),
+                            color = Dim, fontSize = 16.sp,
+                        )
+                        Text(
+                            "On the course only the along-river part is used; the app turns it with every bend.",
+                            color = Dim, fontSize = 14.sp, textAlign = TextAlign.Center,
+                        )
+                    } else {
+                        Text("flowing towards %03.0f°  (±%.2f m/s)".format(r.towardsDeg, r.stdErr), color = Color.White, fontSize = 20.sp)
+                    }
                     Text("${r.samples} fixes over %.0f s".format(r.durationSec), color = Dim)
                     r.reason?.let { Text(it, color = Warn, fontSize = 18.sp, textAlign = TextAlign.Center) }
                     Row(Modifier.fillMaxWidth()) {
