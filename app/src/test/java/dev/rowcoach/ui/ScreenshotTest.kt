@@ -56,6 +56,12 @@ class ScreenshotTest {
         override fun dismissWorkout() {}
         override fun saveWorkout(w: Workout) {}
         override fun deleteWorkout(w: Workout) {}
+        override fun beginCourse(mode: dev.rowcoach.course.CourseRecorder.Mode) {}
+        override fun markBoathouse() {}
+        override fun markSpin() {}
+        override fun addCourseMark() {}
+        override fun finishCourse() {}
+        override fun cancelCourse() {}
     }
 
     // Rowing upstream at ~2:00/500 through the water against a 0.42 m/s current.
@@ -172,6 +178,19 @@ class ScreenshotTest {
     @Test fun justRowPiece() = frame {
         val last = PieceResult(1, Interval(PieceKind.OPEN, 0.0, 0), 0.0, 154.2, 612.0, 648.0, 79.0)
         RowScreenContent(rowing.copy(workout = WState.Idle(last, 2)), AppSettings(), noop)
+    }
+
+    @Test fun courseRecordUp() = frame {
+        val r = dev.rowcoach.course.CourseRecorder.State(
+            phase = dev.rowcoach.course.CourseRecorder.Phase.UP, upFixes = 410, upLengthM = 1642.0,
+            marks = listOf("Mark 1", "Mark 2"), lastAccuracyM = 3.0,
+        )
+        RowScreenContent(rowing.copy(recording = false, recorder = r), AppSettings(), noop)
+    }
+
+    @Test fun courseRecordBoathouse() = frame {
+        val r = dev.rowcoach.course.CourseRecorder.State(phase = dev.rowcoach.course.CourseRecorder.Phase.AT_BOATHOUSE, lastAccuracyM = 4.0)
+        RowScreenContent(rowing.copy(recording = false, spm = null, recorder = r), AppSettings(), noop)
     }
 
     @Test fun sessionDetail() = frame {
