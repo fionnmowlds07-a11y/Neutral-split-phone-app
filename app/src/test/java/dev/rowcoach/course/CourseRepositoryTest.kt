@@ -42,6 +42,17 @@ class CourseRepositoryTest {
     }
 
     @Test
+    fun bundledCourseInstallsOnceAndNeverOverwrites() {
+        val repo = CourseRepository(tmp.newFolder("b"))
+        val bundled = course().copy(notes = "bundled")
+        assertEquals(true, repo.installBundled(bundled))
+        // Crew edits it (e.g. renames a mark): version 2.
+        repo.save(repo.get("castleconnell")!!.copy(notes = "crew edit"))
+        assertEquals(false, repo.installBundled(bundled))
+        assertEquals("crew edit", repo.get("castleconnell")!!.notes)
+    }
+
+    @Test
     fun rejectsPathLikeIds() {
         val repo = CourseRepository(tmp.newFolder("c"))
         assertThrows(IllegalArgumentException::class.java) { repo.get("../etc") }
