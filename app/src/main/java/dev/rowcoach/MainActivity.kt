@@ -120,7 +120,9 @@ private fun WaterLifecycle() {
     LaunchedEffect(Unit) { TrackingService.start(ctx) }
     DisposableEffect(Unit) {
         onDispose {
-            if (!RowCoachApp.instance.row.state.value.recording) TrackingService.stop(ctx)
+            val st = RowCoachApp.instance.row.state.value
+            // Keep GPS running while a session or a course recording is in progress.
+            if (!st.recording && st.recorder.phase == dev.rowcoach.course.CourseRecorder.Phase.IDLE) TrackingService.stop(ctx)
         }
     }
 }
