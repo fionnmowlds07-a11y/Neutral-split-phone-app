@@ -15,7 +15,9 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import dev.rowcoach.data.PieceEntity
 import dev.rowcoach.course.Course
+import dev.rowcoach.course.CoursePosition
 import dev.rowcoach.course.CourseRecorder
+import dev.rowcoach.course.CourseTracker
 import dev.rowcoach.course.CourseRepository
 import dev.rowcoach.course.TrackFix
 import dev.rowcoach.data.SampleEntity
@@ -69,6 +71,13 @@ data class RowLive(
     val courseLengthM: Double? = null,
     /** Message after saving a course or a failed attempt, shown once by the UI. */
     val courseMessage: String? = null,
+    /** Where the boat is on the active course (#13), or null with no course / no fix yet. */
+    val coursePos: CoursePosition? = null,
+    /**
+     * Distance since recording started, measured along the river while on the course and by GPS
+     * while off it. Pieces use this when a course is active.
+     */
+    val trackDistanceM: Double = 0.0,
 )
 
 /**
@@ -97,6 +106,11 @@ class RowController(
     /** Active course, loaded on the sensor thread when the setting changes. */
     private var course: Course? = null
     private var courseId: String? = null
+    private var tracker: CourseTracker? = null
+    /** Hybrid distance (course while on course, GPS while off) and the last values it was built from. */
+    private var trackDist = 0.0
+    private var lastCourseDist: Double? = null
+    private var lastGpsDist: Double? = null
 
     /** 4 Hz clock for the workout engine, so rests and timed pieces end on time between fixes. */
     private val ticker = object : Runnable {
@@ -161,6 +175,8 @@ class RowController(
         if (s.activeCourseId != courseId) {
             courseId = s.activeCourseId
             course = s.activeCourseId?.let { courses.get(it) }
+            tracker = course?.let(::CourseTracker)
+            lastCourseDist = null
             val c = course
             _state.update { it.copy(courseName = c?.name, courseLengthM = c?.lengthM) }
         }
@@ -178,6 +194,7 @@ class RowController(
             beeper.release()
             lastProg = null
             estimator.reset(); strokes.reset(); calStartT = null; lastFixT = 0.0
+            tracker?.reset(); lastCourseDist = null; lastGpsDist = null; trackDist = 0.0
             _state.update { RowLive(current = it.current, currentStdErr = it.currentStdErr) }
         }
         thread?.quitSafely()
@@ -195,6 +212,7 @@ class RowController(
         estimator.resetDistance()
         strokes.resetCount()
         lastProg = null
+        trackDist = 0.0
         _state.update { it.copy(recording = true, elapsedSec = 0.0, groundDistanceM = 0.0, waterDistanceM = 0.0, strokes = 0.0) }
         val c = estimator.current
         // Synchronous on the sensor thread (not main) so samples always have a session id.
@@ -255,7 +273,9 @@ class RowController(
         val t = SystemClock.elapsedRealtimeNanos() / 1e9
         val es = estimator.state
         val dt = if (lastFixT > 0) (t - lastFixT).coerceIn(0.0, 1.5) else 0.0
-        var g = es.groundDistanceM + es.groundSpeed * dt
+        val useTrack = tracker != null
+        val alongSpeed = _state.value.coursePos?.takeIf { it.onCourse }?.alongRiverMps?.let(Math::abs) ?: es.groundSpeed
+        var g = if (useTrack) trackDist + alongSpeed * dt else es.groundDistanceM + es.groundSpeed * dt
         var w = es.waterDistanceM + es.waterSpeed * dt
         // A new fix may land slightly behind the extrapolation; never let distance go backwards.
         lastProg?.let { lp ->
@@ -331,6 +351,8 @@ class RowController(
         }
         val saved = courses.save(built)
         course = saved
+        tracker = CourseTracker(saved)
+        lastCourseDist = null
         courseId = saved.id
         _state.update {
             it.copy(
@@ -342,6 +364,25 @@ class RowController(
     }
 
     fun clearCourseMessage() = _state.update { it.copy(courseMessage = null) }
+
+    /**
+     * Adds this fix's progress to the hybrid distance: along-river progress while on the course
+     * (no steering weave, no GPS zig-zag), GPS distance while off it, so the total never jumps when
+     * the boat leaves or rejoins the course.
+     */
+    private fun updateTrackDistance(cp: CoursePosition?, gpsDist: Double) {
+        val prevGps = lastGpsDist
+        lastGpsDist = gpsDist
+        if (cp == null) { lastCourseDist = null; return }
+        val prevCourse = lastCourseDist
+        lastCourseDist = cp.courseDistanceM
+        if (recordStartT == null) return
+        trackDist += when {
+            cp.onCourse && prevCourse != null -> (cp.courseDistanceM - prevCourse).coerceAtLeast(0.0)
+            prevGps != null -> (gpsDist - prevGps).coerceAtLeast(0.0)
+            else -> 0.0
+        }
+    }
 
     // ---- Drift calibration -----------------------------------------------------------------
 
@@ -408,6 +449,8 @@ class RowController(
         }
 
         val s = estimator.update(fix)
+        val cp = tracker?.update(TrackFix(t, loc.latitude, loc.longitude, fix.accuracyM))
+        updateTrackDistance(cp, s.groundDistanceM)
         val start = recordStartT
         val elapsed = if (start != null) t - start else 0.0
         _state.update {
@@ -420,6 +463,8 @@ class RowController(
                 waterDistanceM = s.waterDistanceM,
                 elapsedSec = elapsed,
                 cal = cal,
+                coursePos = cp,
+                trackDistanceM = trackDist,
             )
         }
 
