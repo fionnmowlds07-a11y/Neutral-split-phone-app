@@ -18,15 +18,28 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.rowcoach.RowCoachApp
 import dev.rowcoach.data.AppSettings
+import dev.rowcoach.course.CourseRecorder
+import dev.rowcoach.course.CourseGpx
+import dev.rowcoach.course.Course
+import dev.rowcoach.export.Exporters
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
-fun SettingsScreen(s: AppSettings) {
+fun SettingsScreen(s: AppSettings, onRecordCourse: (CourseRecorder.Mode) -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val sliderColors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent)
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState())) {
         SectionTitle("Settings")
+        CourseSettingsBlock(s, onRecordCourse)
 
         Text("Drift calibration length: ${s.driftSeconds} s", color = Color.White, fontSize = 18.sp)
         Text("Longer = more accurate current, but you sit still longer. 30 s is a good default.", color = Dim, fontSize = 14.sp)
@@ -88,4 +101,50 @@ fun SettingsScreen(s: AppSettings) {
         )
         for (t in tips) Text("• $t", color = Color.White, fontSize = 15.sp, modifier = Modifier.padding(vertical = 4.dp))
     }
+}
+
+/** Loads courses from the repository and wires CourseSection's actions. */
+@Composable
+private fun CourseSettingsBlock(s: AppSettings, onRecordCourse: (CourseRecorder.Mode) -> Unit) {
+    val app = RowCoachApp.instance
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var refresh by remember { mutableIntStateOf(0) }
+    val all = remember(refresh, s.activeCourseId) { app.courses.list() }
+    val course = all.firstOrNull { it.id == s.activeCourseId }
+
+    fun saveAndActivate(c: Course) {
+        val saved = app.courses.save(c)
+        scope.launch { app.settings.setActiveCourse(saved.id) }
+        refresh++
+    }
+
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val text = ctx.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
+            CourseGpx.importCourse(text, s.activeCourseId ?: DEFAULT_COURSE_ID, course?.name ?: DEFAULT_COURSE_NAME)
+        }.onSuccess {
+            saveAndActivate(it)
+            Toast.makeText(ctx, "Imported course: %.0f m".format(it.lengthM), Toast.LENGTH_LONG).show()
+        }.onFailure {
+            Toast.makeText(ctx, "Couldn't import: ${it.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    CourseSection(
+        course = course,
+        allCourses = all,
+        onRecord = onRecordCourse,
+        onImportGpx = { importer.launch(arrayOf("application/gpx+xml", "application/octet-stream", "text/xml", "*/*")) },
+        onExportGpx = { c ->
+            val uri = Exporters.saveToDownloads(ctx, "course_${c.id}_v${c.version}.gpx", "application/gpx+xml", CourseGpx.export(c))
+            Toast.makeText(ctx, if (uri != null) "Saved to Downloads/RowCoach" else "Export failed", Toast.LENGTH_SHORT).show()
+        },
+        onSelect = { c -> scope.launch { app.settings.setActiveCourse(c?.id) } },
+        onRenameLandmark = { c, lm, name ->
+            saveAndActivate(c.copy(landmarks = c.landmarks.map { if (it == lm) it.copy(name = name) else it }))
+        },
+        onRemoveLandmark = { c, lm -> saveAndActivate(c.copy(landmarks = c.landmarks - lm)) },
+    )
 }

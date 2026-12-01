@@ -14,6 +14,10 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import dev.rowcoach.data.PieceEntity
+import dev.rowcoach.course.Course
+import dev.rowcoach.course.CourseRecorder
+import dev.rowcoach.course.CourseRepository
+import dev.rowcoach.course.TrackFix
 import dev.rowcoach.data.SampleEntity
 import dev.rowcoach.data.SessionDao
 import dev.rowcoach.data.SessionEntity
@@ -58,6 +62,13 @@ data class RowLive(
     val currentStdErr: Double? = null,
     val cal: CalState = CalState.Idle,
     val workout: WState = WState.Idle(),
+    /** Course recording in progress (phase IDLE when not recording). */
+    val recorder: CourseRecorder.State = CourseRecorder.State(),
+    /** Name and length of the active course, if one is set. */
+    val courseName: String? = null,
+    val courseLengthM: Double? = null,
+    /** Message after saving a course or a failed attempt, shown once by the UI. */
+    val courseMessage: String? = null,
 )
 
 /**
@@ -69,6 +80,7 @@ class RowController(
     private val dao: SessionDao,
     private val settings: SettingsRepo,
     private val scope: CoroutineScope,
+    private val courses: CourseRepository,
 ) {
     private val _state = MutableStateFlow(RowLive())
     val state: StateFlow<RowLive> = _state
@@ -81,6 +93,10 @@ class RowController(
     private var settingsJob: Job? = null
     private var lastProg: Progress? = null
     private var workoutName: String? = null
+    private val recorder = CourseRecorder()
+    /** Active course, loaded on the sensor thread when the setting changes. */
+    private var course: Course? = null
+    private var courseId: String? = null
 
     /** 4 Hz clock for the workout engine, so rests and timed pieces end on time between fixes. */
     private val ticker = object : Runnable {
@@ -142,6 +158,12 @@ class RowController(
         calTotal = s.driftSeconds
         engine.useWaterDistance = s.pieceUsesWater
         beeper.enabled = s.beeps
+        if (s.activeCourseId != courseId) {
+            courseId = s.activeCourseId
+            course = s.activeCourseId?.let { courses.get(it) }
+            val c = course
+            _state.update { it.copy(courseName = c?.name, courseLengthM = c?.lengthM) }
+        }
     }
 
     fun stop() {
@@ -290,6 +312,37 @@ class RowController(
     fun endWorkout() = handler?.post { runEngine { engine.endWorkout(it) } }
     fun dismissWorkout() = handler?.post { runEngine { engine.dismiss() } }
 
+    // ---- Course recording (#12) -------------------------------------------------------------
+
+    private fun publishRecorder() = _state.update { it.copy(recorder = recorder.state) }
+
+    fun beginCourseRecording(mode: CourseRecorder.Mode) = handler?.post { recorder.begin(mode); publishRecorder() }
+    fun markBoathouse() = handler?.post { recorder.markBoathouse(); publishRecorder() }
+    fun markSpin() = handler?.post { recorder.markSpin(); publishRecorder() }
+    fun addCourseMark(name: String) = handler?.post { recorder.addMark(name); publishRecorder() }
+    fun cancelCourseRecording() = handler?.post { recorder.cancel(); publishRecorder() }
+
+    /** Builds and saves the course, then makes it the active one. */
+    fun finishCourseRecording(id: String, name: String) = handler?.post {
+        val built = recorder.finish(id, name, existing = courses.get(id))
+        if (built == null) {
+            _state.update { it.copy(courseMessage = "Lane too short to save — keep rowing, then finish again.") }
+            return@post
+        }
+        val saved = courses.save(built)
+        course = saved
+        courseId = saved.id
+        _state.update {
+            it.copy(
+                recorder = recorder.state, courseName = saved.name, courseLengthM = saved.lengthM,
+                courseMessage = "Saved ${saved.name} (v${saved.version}, %.0f m)".format(saved.lengthM),
+            )
+        }
+        scope.launch { settings.setActiveCourse(saved.id) }
+    }
+
+    fun clearCourseMessage() = _state.update { it.copy(courseMessage = null) }
+
     // ---- Drift calibration -----------------------------------------------------------------
 
     fun startCalibration() = handler?.post {
@@ -347,6 +400,11 @@ class RowController(
             } else {
                 CalState.Running(el, cal.totalSec, calibrator.count)
             }
+        }
+
+        if (recorder.state.phase != CourseRecorder.Phase.IDLE) {
+            recorder.onFix(TrackFix(t, loc.latitude, loc.longitude, fix.accuracyM))
+            publishRecorder()
         }
 
         val s = estimator.update(fix)

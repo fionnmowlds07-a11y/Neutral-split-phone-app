@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.android.resources.Density
@@ -56,6 +58,12 @@ class ScreenshotTest {
         override fun dismissWorkout() {}
         override fun saveWorkout(w: Workout) {}
         override fun deleteWorkout(w: Workout) {}
+        override fun beginCourse(mode: dev.rowcoach.course.CourseRecorder.Mode) {}
+        override fun markBoathouse() {}
+        override fun markSpin() {}
+        override fun addCourseMark() {}
+        override fun finishCourse() {}
+        override fun cancelCourse() {}
     }
 
     // Rowing upstream at ~2:00/500 through the water against a 0.42 m/s current.
@@ -172,6 +180,49 @@ class ScreenshotTest {
     @Test fun justRowPiece() = frame {
         val last = PieceResult(1, Interval(PieceKind.OPEN, 0.0, 0), 0.0, 154.2, 612.0, 648.0, 79.0)
         RowScreenContent(rowing.copy(workout = WState.Idle(last, 2)), AppSettings(), noop)
+    }
+
+    @Test fun courseRecordUp() = frame {
+        val r = dev.rowcoach.course.CourseRecorder.State(
+            phase = dev.rowcoach.course.CourseRecorder.Phase.UP, upFixes = 410, upLengthM = 1642.0,
+            marks = listOf("Mark 1", "Mark 2"), lastAccuracyM = 3.0,
+        )
+        RowScreenContent(rowing.copy(recording = false, recorder = r), AppSettings(), noop)
+    }
+
+    @Test fun courseRecordBoathouse() = frame {
+        val r = dev.rowcoach.course.CourseRecorder.State(phase = dev.rowcoach.course.CourseRecorder.Phase.AT_BOATHOUSE, lastAccuracyM = 4.0)
+        RowScreenContent(rowing.copy(recording = false, spm = null, recorder = r), AppSettings(), noop)
+    }
+
+    private fun sampleCourse(): dev.rowcoach.course.Course {
+        // A gently bending ~3.4 km river, lanes 18 m either side of the middle.
+        fun centre(y: Double) = 220 * kotlin.math.sin(y / 3400 * 2.4) - 60 * kotlin.math.sin(y / 700)
+        val ys = (0..340).map { it * 10.0 }
+        val up = dev.rowcoach.course.Geo.line(*ys.map { (centre(it) + 18) to it }.toTypedArray())
+        val down = dev.rowcoach.course.Geo.line(*ys.reversed().map { (centre(it) - 18) to it }.toTypedArray())
+        val draft = dev.rowcoach.course.Course(DEFAULT_COURSE_ID, DEFAULT_COURSE_NAME, version = 2, upLane = up, downLane = down)
+        return draft.copy(
+            landmarks = listOf(
+                dev.rowcoach.course.Landmark("Boathouse", 0.0, dev.rowcoach.course.LandmarkKind.BOATHOUSE),
+                dev.rowcoach.course.Landmark("Head start", 400.0, dev.rowcoach.course.LandmarkKind.START),
+                dev.rowcoach.course.Landmark("Mark 2", 1900.0, dev.rowcoach.course.LandmarkKind.MARK),
+                dev.rowcoach.course.Landmark("Spin", draft.lengthM, dev.rowcoach.course.LandmarkKind.SPIN),
+            ),
+        )
+    }
+
+    @Test fun courseSettings() = frame {
+        val c = sampleCourse()
+        androidx.compose.foundation.layout.Column(Modifier.padding(16.dp)) {
+            CourseSection(c, listOf(c), {}, {}, {}, {}, { _, _, _ -> }, { _, _ -> })
+        }
+    }
+
+    @Test fun courseSettingsEmpty() = frame {
+        androidx.compose.foundation.layout.Column(Modifier.padding(16.dp)) {
+            CourseSection(null, emptyList(), {}, {}, {}, {}, { _, _, _ -> }, { _, _ -> })
+        }
     }
 
     @Test fun sessionDetail() = frame {

@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import dev.rowcoach.course.CourseRecorder
 import dev.rowcoach.data.AppSettings
 import dev.rowcoach.service.TrackingService
 import dev.rowcoach.ui.HistoryScreen
@@ -61,6 +62,8 @@ private fun App() {
     val settings by app.settings.flow.collectAsState(initial = AppSettings())
     var screen by rememberSaveable { mutableStateOf(HOME) }
     var pendingAfterPerms by rememberSaveable { mutableStateOf<String?>(null) }
+    // Set by Settings → Course → Record; the water screen starts recording once GPS is up.
+    var courseMode by rememberSaveable { mutableStateOf<CourseRecorder.Mode?>(null) }
 
     fun granted(perms: Array<String>) = perms
         .filter { it != Manifest.permission.POST_NOTIFICATIONS && it != Manifest.permission.ACCESS_COARSE_LOCATION }
@@ -95,10 +98,13 @@ private fun App() {
             )
             screen == WATER -> {
                 WaterLifecycle()
-                RowScreen(settings)
+                RowScreen(settings, startCourseMode = courseMode, onCourseModeConsumed = { courseMode = null })
             }
             screen == HISTORY -> HistoryScreen(onOpen = { screen = DETAIL + it })
-            screen == SETTINGS -> SettingsScreen(settings)
+            screen == SETTINGS -> SettingsScreen(settings, onRecordCourse = { mode ->
+                courseMode = mode
+                go(WATER, locationPerms)
+            })
             screen.startsWith(DETAIL) -> SessionDetailScreen(screen.removePrefix(DETAIL).toLong(), onDeleted = { screen = HISTORY })
         }
     }
@@ -114,7 +120,9 @@ private fun WaterLifecycle() {
     LaunchedEffect(Unit) { TrackingService.start(ctx) }
     DisposableEffect(Unit) {
         onDispose {
-            if (!RowCoachApp.instance.row.state.value.recording) TrackingService.stop(ctx)
+            val st = RowCoachApp.instance.row.state.value
+            // Keep GPS running while a session or a course recording is in progress.
+            if (!st.recording && st.recorder.phase == dev.rowcoach.course.CourseRecorder.Phase.IDLE) TrackingService.stop(ctx)
         }
     }
 }

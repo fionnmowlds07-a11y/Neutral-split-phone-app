@@ -20,6 +20,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
+import dev.rowcoach.course.CourseRecorder
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.clickable
@@ -76,10 +80,20 @@ interface RowActions {
     fun dismissWorkout()
     fun saveWorkout(w: Workout)
     fun deleteWorkout(w: Workout)
+    fun beginCourse(mode: CourseRecorder.Mode)
+    fun markBoathouse()
+    fun markSpin()
+    fun addCourseMark()
+    fun finishCourse()
+    fun cancelCourse()
 }
 
 @Composable
-fun RowScreen(settings: AppSettings) {
+fun RowScreen(
+    settings: AppSettings,
+    startCourseMode: CourseRecorder.Mode? = null,
+    onCourseModeConsumed: () -> Unit = {},
+) {
     KeepScreenOn()
     val app = RowCoachApp.instance
     val ctl = app.row
@@ -108,7 +122,26 @@ fun RowScreen(settings: AppSettings) {
             override fun dismissWorkout() { ctl.dismissWorkout() }
             override fun saveWorkout(w: Workout) { scope.launch { app.settings.saveWorkout(w) } }
             override fun deleteWorkout(w: Workout) { scope.launch { app.settings.deleteWorkout(w) } }
+            override fun beginCourse(mode: CourseRecorder.Mode) { ctl.beginCourseRecording(mode) }
+            override fun markBoathouse() { ctl.markBoathouse() }
+            override fun markSpin() { ctl.markSpin() }
+            override fun addCourseMark() { ctl.addCourseMark("") }
+            override fun finishCourse() {
+                ctl.finishCourseRecording(settings.activeCourseId ?: DEFAULT_COURSE_ID, s.courseName ?: DEFAULT_COURSE_NAME)
+            }
+            override fun cancelCourse() { ctl.cancelCourseRecording() }
         }
+    }
+    // Opened from Settings → Course → Record: start once GPS is running.
+    LaunchedEffect(startCourseMode, s.active) {
+        if (startCourseMode != null && s.active && s.recorder.phase == CourseRecorder.Phase.IDLE) {
+            actions.beginCourse(startCourseMode)
+            onCourseModeConsumed()
+        }
+    }
+    val ctx = LocalContext.current
+    LaunchedEffect(s.courseMessage) {
+        s.courseMessage?.let { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show(); ctl.clearCourseMessage() }
     }
     RowScreenContent(s, settings, actions)
 }
@@ -124,19 +157,14 @@ fun RowScreenContent(s: RowLive, settings: AppSettings, actions: RowActions, ini
         Column(Modifier.fillMaxSize().padding(4.dp)) {
             StatusBar(s) { ctl.startCalibration() }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (ws) {
-                    is WState.Ready -> ReadyPanel(ws.workout)
-                    is WState.Countdown -> CountdownPanel(ws)
-                    is WState.Rest -> RestPanel(ws, water)
-                    is WState.Done -> DonePanel(ws, water)
-                    else -> Column(Modifier.fillMaxSize()) {
-                        if (ws is WState.Work) PieceBar(ws)
-                        if (ws is WState.Idle) ws.last?.let { LastPieceStrip(it, water) }
-                        Tiles(s, settings, Modifier.weight(1f).fillMaxWidth(), ::cycle)
-                    }
+                when {
+                    s.recorder.phase != CourseRecorder.Phase.IDLE -> CourseRecordPanel(s.recorder)
+                    else -> WorkoutArea(s, settings, ws, water, ::cycle)
                 }
             }
-            Row(Modifier.fillMaxWidth()) {
+            if (s.recorder.phase != CourseRecorder.Phase.IDLE) {
+                CourseRecordButtons(s.recorder, actions)
+            } else Row(Modifier.fillMaxWidth()) {
                 when (ws) {
                     is WState.Ready -> {
                         ChunkyButton("CANCEL", Modifier.weight(0.8f), filled = false, color = Dim) { ctl.dismissWorkout() }
@@ -184,6 +212,25 @@ fun RowScreenContent(s: RowLive, settings: AppSettings, actions: RowActions, ini
         CalibrationOverlay(s, actions)
     }
 }
+
+/** Tiles plus whichever workout panel is active (ready, countdown, piece bar, rest, results). */
+@Composable
+private fun WorkoutArea(s: RowLive, settings: AppSettings, ws: WState, water: Boolean, cycle: (Int) -> Unit) {
+    when (ws) {
+        is WState.Ready -> ReadyPanel(ws.workout)
+        is WState.Countdown -> CountdownPanel(ws)
+        is WState.Rest -> RestPanel(ws, water)
+        is WState.Done -> DonePanel(ws, water)
+        else -> Column(Modifier.fillMaxSize()) {
+            if (ws is WState.Work) PieceBar(ws)
+            if (ws is WState.Idle) ws.last?.let { LastPieceStrip(it, water) }
+            Tiles(s, settings, Modifier.weight(1f).fillMaxWidth(), cycle)
+        }
+    }
+}
+
+const val DEFAULT_COURSE_ID = "castleconnell"
+const val DEFAULT_COURSE_NAME = "Castleconnell – O'Briensbridge"
 
 @Composable
 private fun Tiles(s: RowLive, settings: AppSettings, modifier: Modifier, cycle: (Int) -> Unit) {

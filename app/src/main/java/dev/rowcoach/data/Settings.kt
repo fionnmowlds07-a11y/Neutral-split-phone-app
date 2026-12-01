@@ -35,6 +35,8 @@ data class AppSettings(
     val pieceUsesWater: Boolean = false,
     val beeps: Boolean = true,
     val savedWorkouts: List<Workout> = emptyList(),
+    /** Id of the course in use (see CourseRepository), or null for "no course". */
+    val activeCourseId: String? = null,
 ) {
     companion object {
         val DEFAULT_TILES = listOf(Metric.WATER_SPLIT, Metric.SPM, Metric.ELAPSED, Metric.WATER_DIST)
@@ -49,6 +51,7 @@ class SettingsRepo(private val ctx: Context) {
         val pieceWater = booleanPreferencesKey("piece_water")
         val beeps = booleanPreferencesKey("beeps")
         val workouts = stringPreferencesKey("workouts")
+        val activeCourse = stringPreferencesKey("active_course")
     }
 
     val flow: Flow<AppSettings> = ctx.dataStore.data.map { p ->
@@ -59,6 +62,7 @@ class SettingsRepo(private val ctx: Context) {
                 ?.takeIf { it.size == 4 } ?: AppSettings.DEFAULT_TILES,
             pieceUsesWater = p[K.pieceWater] ?: false,
             beeps = p[K.beeps] ?: true,
+            activeCourseId = p[K.activeCourse]?.takeIf { it.isNotBlank() },
             savedWorkouts = p[K.workouts]?.split("\n")?.mapNotNull { Workout.decode(it) } ?: emptyList(),
         )
     }
@@ -78,6 +82,8 @@ class SettingsRepo(private val ctx: Context) {
         p[K.workouts] = p[K.workouts]?.split("\n").orEmpty()
             .filterNot { Workout.decode(it)?.name == w.name }.joinToString("\n")
     }
+
+    suspend fun setActiveCourse(id: String?) = ctx.dataStore.edit { it[K.activeCourse] = id ?: "" }
 
     suspend fun setTiles(t: List<Metric>) = ctx.dataStore.edit { it[K.tiles] = t.joinToString(",") { m -> m.name } }
 }
