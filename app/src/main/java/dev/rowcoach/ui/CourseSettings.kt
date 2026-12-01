@@ -81,7 +81,7 @@ fun CourseSection(
     if (course == null) {
         Text(
             "No course set. Record the Castleconnell – O'Briensbridge course by rowing it once " +
-                "(boathouse → up lane → spin → down lane), or import a GPX of a normal outing.",
+                "(boathouse → up lane → spin → down lane), or import a GPX of a normal outing, or a course file built from your watch history.",
             color = Dim, fontSize = 15.sp,
         )
     } else {
@@ -119,7 +119,7 @@ fun CourseSection(
         }
     }
     Row(Modifier.fillMaxWidth()) {
-        ChunkyButton("IMPORT GPX", Modifier.weight(1f), filled = false, color = Color.White, onClick = onImportGpx)
+        ChunkyButton("IMPORT\nGPX / JSON", Modifier.weight(1f), filled = false, color = Color.White, onClick = onImportGpx)
         if (course != null) ChunkyButton("EXPORT GPX", Modifier.weight(1f), filled = false, color = Color.White) { onExportGpx(course) }
     }
     if (course != null) {

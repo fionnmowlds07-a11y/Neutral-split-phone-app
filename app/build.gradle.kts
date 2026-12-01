@@ -35,6 +35,12 @@ android {
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
+// Local-only tools (e.g. building the course from a watch history) run as unit tests and are
+// skipped unless a private data directory is given: -ProwcoachPrivate=/path/to/private
+tasks.withType<Test>().configureEach {
+    systemProperty("rowcoach.private", (project.findProperty("rowcoachPrivate") ?: "").toString())
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
