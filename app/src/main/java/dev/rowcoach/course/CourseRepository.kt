@@ -23,10 +23,14 @@ class CourseRepository(private val dir: File) {
 
     fun get(id: String): Course? = file(id).takeIf { it.exists() }?.let { runCatching { Course.fromJson(it.readText()) }.getOrNull() }
 
-    /** Saves [course], bumping its version if one with the same id already exists. */
-    fun save(course: Course): Course {
+    /**
+     * Saves [course], bumping its version if one with the same id already exists. Pass
+     * [bumpVersion] = false for updates that don't change the geometry (e.g. a learned current
+     * shape), so sessions' "rowed on course version N" stays meaningful.
+     */
+    fun save(course: Course, bumpVersion: Boolean = true): Course {
         val existing = get(course.id)
-        val toSave = if (existing != null && course.version <= existing.version) course.copy(version = existing.version + 1) else course
+        val toSave = if (bumpVersion && existing != null && course.version <= existing.version) course.copy(version = existing.version + 1) else course
         val target = file(toSave.id)
         val tmp = File(dir, "${toSave.id}.json.tmp")
         tmp.writeText(toSave.toJson())

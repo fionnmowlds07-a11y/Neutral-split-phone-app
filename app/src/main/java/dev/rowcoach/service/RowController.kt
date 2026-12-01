@@ -20,6 +20,12 @@ import dev.rowcoach.course.CourseRecorder
 import dev.rowcoach.course.CourseTracker
 import dev.rowcoach.course.CourseRepository
 import dev.rowcoach.course.TrackFix
+import dev.rowcoach.current.CourseCurrentModel
+import dev.rowcoach.current.CurrentFusion
+import dev.rowcoach.current.DriftToU
+import dev.rowcoach.current.PassPairEstimator
+import dev.rowcoach.current.ShapeLearner
+import dev.rowcoach.current.UEstimate
 import dev.rowcoach.data.SampleEntity
 import dev.rowcoach.data.SessionDao
 import dev.rowcoach.data.SessionEntity
@@ -78,6 +84,10 @@ data class RowLive(
      * while off it. Pieces use this when a course is active.
      */
     val trackDistanceM: Double = 0.0,
+    /** Today's river-aligned current speed U ± σ and what it's based on (#14); null without a course. */
+    val riverCurrent: UEstimate? = null,
+    /** Cross-river push measured by the last drift on the course — mostly wind. */
+    val windPushMps: Double? = null,
 )
 
 /**
@@ -107,6 +117,9 @@ class RowController(
     private var course: Course? = null
     private var courseId: String? = null
     private var tracker: CourseTracker? = null
+    /** River-aligned current (#14): fusion of drifts and pass pairs, per course. */
+    private var fusion = CurrentFusion()
+    private var passPairs: PassPairEstimator? = null
     /** Hybrid distance (course while on course, GPS while off) and the last values it was built from. */
     private var trackDist = 0.0
     private var lastCourseDist: Double? = null
@@ -176,6 +189,7 @@ class RowController(
             courseId = s.activeCourseId
             course = s.activeCourseId?.let { courses.get(it) }
             tracker = course?.let(::CourseTracker)
+            resetRiverCurrent()
             lastCourseDist = null
             // The piece-distance basis may have changed (GPS <-> along-river); don't let the
             // "never go backwards" clamp hold the old basis.
@@ -235,6 +249,7 @@ class RowController(
         val start = recordStartT ?: return
         // Keep any piece in progress before the session closes.
         if (engine.isRunning) runEngine { engine.endWorkout(it) }
+        learnCurrentShape()
         val id = sessionId
         flush()
         val st = _state.value
@@ -355,6 +370,7 @@ class RowController(
         val saved = courses.save(built)
         course = saved
         tracker = CourseTracker(saved)
+        resetRiverCurrent()
         lastCourseDist = null
         courseId = saved.id
         _state.update {
@@ -401,13 +417,56 @@ class RowController(
     }
 
     fun acceptCalibration(r: DriftCalibrator.Result) = handler?.post {
-        estimator.current = r.current
-        _state.update { it.copy(current = r.current, currentStdErr = r.stdErr, cal = CalState.Idle) }
+        val c = course
+        val pos = tracker?.position
+        if (c != null && pos != null && pos.onCourse) {
+            // On the course: the drift measures today's U; direction comes from the river (#14).
+            val d = DriftToU.estimate(r, pos.chainageM, c, ShapeLearner.currentShape(c))
+            fusion.addDrift(d.estimate, lastFixT)
+            _state.update { it.copy(windPushMps = d.crossRiverMps, cal = CalState.Idle) }
+            refreshRiverCurrent(pos.chainageM)
+        } else {
+            estimator.current = r.current
+            _state.update { it.copy(current = r.current, currentStdErr = r.stdErr, cal = CalState.Idle) }
+        }
     }
 
     fun clearCurrent() = handler?.post {
         estimator.current = Vec2.ZERO
-        _state.update { it.copy(current = null, currentStdErr = null) }
+        fusion.clearDrifts()
+        _state.update { it.copy(current = null, currentStdErr = null, riverCurrent = null, windPushMps = null) }
+    }
+
+    private fun resetRiverCurrent() {
+        fusion = CurrentFusion()
+        passPairs = course?.let { PassPairEstimator(it, ShapeLearner.currentShape(it)) }
+        _state.update { it.copy(riverCurrent = null, windPushMps = null) }
+    }
+
+    /**
+     * Re-evaluates today's U and sets the current vector used for water speed to the river's
+     * current at [chainageM] (direction from the course, speed U·k(s)). Off course, the last
+     * on-course value is kept.
+     */
+    private fun refreshRiverCurrent(chainageM: Double?) {
+        val c = course ?: return
+        val u = fusion.estimate(lastFixT, passPairs?.estimate(lastFixT))
+        _state.update { it.copy(riverCurrent = u) }
+        if (u == null || chainageM == null) return
+        val v = CourseCurrentModel(c, u.u, ShapeLearner.currentShape(c)).currentAt(chainageM)
+        estimator.current = v
+        _state.update { it.copy(current = v, currentStdErr = u.sigma) }
+    }
+
+    /** End of session: teach the course where the current runs faster/slower (#14). */
+    private fun learnCurrentShape() {
+        val c = course ?: return
+        val pairs = passPairs?.pairs.orEmpty()
+        val u = fusion.estimate(lastFixT, passPairs?.estimate(lastFixT))?.u ?: return
+        val learned = ShapeLearner.learn(c, u, pairs)
+        if (learned !== c) {
+            course = courses.save(learned, bumpVersion = false)
+        }
     }
 
     // ---- GNSS --------------------------------------------------------------------------------
@@ -451,8 +510,13 @@ class RowController(
             publishRecorder()
         }
 
-        val s = estimator.update(fix)
+        // Course position first, so the current used for this fix is the river's current here.
         val cp = tracker?.update(TrackFix(t, loc.latitude, loc.longitude, fix.accuracyM))
+        if (cp != null) {
+            passPairs?.update(t, cp.chainageM, cp.alongRiverMps, strokes.spm, cp.heading, cp.onCourse)
+            refreshRiverCurrent(cp.chainageM.takeIf { cp.onCourse })
+        }
+        val s = estimator.update(fix)
         updateTrackDistance(cp, s.groundDistanceM)
         val start = recordStartT
         val elapsed = if (start != null) t - start else 0.0
