@@ -3,6 +3,7 @@ package dev.rowcoach
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import dev.rowcoach.course.CourseRepository
 import dev.rowcoach.data.RowDb
 import dev.rowcoach.data.SettingsRepo
 import dev.rowcoach.service.RowController
@@ -17,12 +18,14 @@ class RowCoachApp : Application() {
     lateinit var db: RowDb; private set
     lateinit var settings: SettingsRepo; private set
     lateinit var row: RowController; private set
+    lateinit var courses: CourseRepository; private set
 
     override fun onCreate() {
         super.onCreate()
         instance = this
         db = RowDb.create(this)
         settings = SettingsRepo(this)
+        courses = CourseRepository(java.io.File(filesDir, "courses"))
         row = RowController(this, db.dao(), settings, appScope)
         appScope.launch { db.dao().deleteEmptyUnfinished() }
         getSystemService(NotificationManager::class.java).createNotificationChannel(
