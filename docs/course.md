@@ -59,3 +59,11 @@ c(s) = U · k(s) · d(s)
   These are combined by inverse-variance weighting. Drifts lose weight as they age (the current changes during a session), so the status bar shows `U ± σ` and which source dominates.
 
 **What the watch history showed (Sep–Oct 2026):** U was within ±0.13 m/s on every session, i.e. no measurable current. The old Shannon below Parteen Weir mostly carries the compensation flow, and a strong current comes when the ESB spills. When U is within twice its uncertainty, the app says *"No measurable current"* rather than show a falsely precise number.
+
+## River gauge (#16)
+
+The app fetches the OPW gauge at **Castleconnell (station 25343)** while you're on the water: level on the staff gauge (sensor 0001) and water temperature (sensor 0002), every 15 min at the source. It fetches at the start and every 30 min, caches the last reading for offline use, and treats readings older than 2 h as stale. Data: Office of Public Works, waterlevel.ie, CC BY 4.0. Only public data is downloaded; nothing is sent.
+
+- Each session stores the level and temperature, so History shows the river conditions on the day.
+- **Level → current:** once at least 5 sessions on the course have both a level and a measured current (from drifts or passes), the app fits current against level. It uses that as the starting estimate before any drift, **only for levels it has already seen** (±0.1 m). The Sep–Oct 2026 history was all low water (about 0.5–0.7 m) with no measurable current, so until a spill is logged the model can only say "low water → about no current". It won't guess at flood levels.
+- When the level is higher than any logged session, the status line turns coral. This is information, not a safety system: club rules and OPW/ESB notices always come first.

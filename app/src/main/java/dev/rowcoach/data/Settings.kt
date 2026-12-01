@@ -34,6 +34,8 @@ data class AppSettings(
     /** Distance pieces measured through the water (true) or over the ground/course (false). */
     val pieceUsesWater: Boolean = false,
     val beeps: Boolean = true,
+    /** Fetch the OPW river gauge (#16). */
+    val fetchGauge: Boolean = true,
     val savedWorkouts: List<Workout> = emptyList(),
     /** Id of the course in use (see CourseRepository), or null for "no course". */
     val activeCourseId: String? = null,
@@ -50,6 +52,7 @@ class SettingsRepo(private val ctx: Context) {
         val tiles = stringPreferencesKey("tiles")
         val pieceWater = booleanPreferencesKey("piece_water")
         val beeps = booleanPreferencesKey("beeps")
+        val fetchGauge = booleanPreferencesKey("fetch_gauge")
         val workouts = stringPreferencesKey("workouts")
         val activeCourse = stringPreferencesKey("active_course")
     }
@@ -62,6 +65,7 @@ class SettingsRepo(private val ctx: Context) {
                 ?.takeIf { it.size == 4 } ?: AppSettings.DEFAULT_TILES,
             pieceUsesWater = p[K.pieceWater] ?: false,
             beeps = p[K.beeps] ?: true,
+            fetchGauge = p[K.fetchGauge] ?: true,
             activeCourseId = p[K.activeCourse]?.takeIf { it.isNotBlank() },
             savedWorkouts = p[K.workouts]?.split("\n")?.mapNotNull { Workout.decode(it) } ?: emptyList(),
         )
@@ -71,6 +75,7 @@ class SettingsRepo(private val ctx: Context) {
     suspend fun setSmoothing(sec: Double) = ctx.dataStore.edit { it[K.smoothing] = sec }
     suspend fun setPieceUsesWater(v: Boolean) = ctx.dataStore.edit { it[K.pieceWater] = v }
     suspend fun setBeeps(v: Boolean) = ctx.dataStore.edit { it[K.beeps] = v }
+    suspend fun setFetchGauge(v: Boolean) = ctx.dataStore.edit { it[K.fetchGauge] = v }
 
     suspend fun saveWorkout(w: Workout) = ctx.dataStore.edit { p ->
         val list = p[K.workouts]?.split("\n")?.filter { it.isNotBlank() }.orEmpty()

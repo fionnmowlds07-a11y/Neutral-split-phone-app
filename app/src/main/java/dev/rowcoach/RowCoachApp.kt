@@ -20,6 +20,7 @@ class RowCoachApp : Application() {
     lateinit var settings: SettingsRepo; private set
     lateinit var row: RowController; private set
     lateinit var courses: CourseRepository; private set
+    lateinit var gauge: dev.rowcoach.gauge.GaugeRepository; private set
 
     override fun onCreate() {
         super.onCreate()
@@ -27,7 +28,11 @@ class RowCoachApp : Application() {
         db = RowDb.create(this)
         settings = SettingsRepo(this)
         courses = CourseRepository(java.io.File(filesDir, "courses"))
-        row = RowController(this, db.dao(), settings, appScope, courses)
+        gauge = dev.rowcoach.gauge.GaugeRepository(
+            dev.rowcoach.gauge.HttpGaugeClient("RowCoach/" + packageManager.getPackageInfo(packageName, 0).versionName),
+            dev.rowcoach.gauge.PrefsGaugeCache(this),
+        )
+        row = RowController(this, db.dao(), settings, appScope, courses, gauge)
         appScope.launch { db.dao().deleteEmptyUnfinished() }
         appScope.launch { installBundledCourse() }
         getSystemService(NotificationManager::class.java).createNotificationChannel(

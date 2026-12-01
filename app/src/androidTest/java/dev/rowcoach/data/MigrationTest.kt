@@ -15,6 +15,18 @@ class MigrationTest {
     val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), RowDb::class.java)
 
     @Test
+    fun v3SessionsSurviveV4() {
+        helper.createDatabase("m4.db", 3).use { db ->
+            db.execSQL("INSERT INTO sessions (id, startMs, durationSec, distanceM, strokes) VALUES (1, 0, 600, 2500, 240)")
+        }
+        helper.runMigrationsAndValidate("m4.db", 4, true, RowDb.MIGRATION_3_4).use { db ->
+            db.query("SELECT COUNT(*) FROM sessions WHERE gaugeLevelM IS NULL").use { c ->
+                c.moveToFirst(); assertEquals(1, c.getInt(0))
+            }
+        }
+    }
+
+    @Test
     fun v2SessionsSurviveV3() {
         helper.createDatabase("m3.db", 2).use { db ->
             db.execSQL("INSERT INTO sessions (id, startMs, durationSec, distanceM, strokes) VALUES (1, 0, 600, 2500, 240)")

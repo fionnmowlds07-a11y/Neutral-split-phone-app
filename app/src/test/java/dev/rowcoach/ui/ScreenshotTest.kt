@@ -126,7 +126,18 @@ class ScreenshotTest {
 
     @Test fun riverCurrentSlack() = frame {
         val u = dev.rowcoach.current.UEstimate(0.03, 0.06, dev.rowcoach.current.CurrentMethod.PASSES)
-        RowScreenContent(rowing.copy(riverCurrent = u), AppSettings(), noop)
+        RowScreenContent(rowing.copy(riverCurrent = u, gauge = gaugeNow(0.547, 9.1), maxLoggedGaugeM = 0.69), AppSettings(), noop)
+    }
+
+    /** A reading taken 20 min ago (labels show age relative to the real clock). */
+    private fun gaugeNow(level: Double, temp: Double): dev.rowcoach.gauge.GaugeState {
+        val t = System.currentTimeMillis() - 20 * 60_000L
+        return dev.rowcoach.gauge.GaugeState("25343", level, t, temp, t, t)
+    }
+
+    @Test fun gaugeHighWater() = frame {
+        val u = dev.rowcoach.current.UEstimate(0.62, 0.08, dev.rowcoach.current.CurrentMethod.DRIFT)
+        RowScreenContent(rowing.copy(riverCurrent = u, gauge = gaugeNow(1.12, 7.4), maxLoggedGaugeM = 0.69), AppSettings(), noop)
     }
 
     private val start = 1764518400000L // 30 Nov 2025 16:00Z

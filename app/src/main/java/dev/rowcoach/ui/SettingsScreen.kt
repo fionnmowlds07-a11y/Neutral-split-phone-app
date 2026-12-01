@@ -84,6 +84,20 @@ fun SettingsScreen(s: AppSettings, onRecordCourse: (CourseRecorder.Mode) -> Unit
         }
         androidx.compose.foundation.layout.Spacer(Modifier.padding(6.dp))
 
+        Text("River gauge", color = Color.White, fontSize = 18.sp, modifier = Modifier.padding(top = 12.dp))
+        Text(
+            "Fetches the OPW gauge at Castleconnell (level and water temperature) while you're on the water, " +
+                "to log river conditions with each session and, once enough sessions are logged, predict the current. " +
+                "Only public data is downloaded; nothing about you is sent.",
+            color = Dim, fontSize = 14.sp,
+        )
+        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth()) {
+            ChunkyButton("ON", Modifier.weight(1f), filled = s.fetchGauge) { scope.launch { RowCoachApp.instance.settings.setFetchGauge(true) } }
+            ChunkyButton("OFF", Modifier.weight(1f), filled = !s.fetchGauge) { scope.launch { RowCoachApp.instance.settings.setFetchGauge(false) } }
+        }
+        Text(dev.rowcoach.gauge.Opw.ATTRIBUTION, color = Dim, fontSize = 12.sp)
+        androidx.compose.foundation.layout.Spacer(Modifier.padding(6.dp))
+
         ChunkyButton("RESET DISPLAY LAYOUT", Modifier.fillMaxWidth(), filled = false) {
             scope.launch { RowCoachApp.instance.settings.setTiles(AppSettings.DEFAULT_TILES) }
         }

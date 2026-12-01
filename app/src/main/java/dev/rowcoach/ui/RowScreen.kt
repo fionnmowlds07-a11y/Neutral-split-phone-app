@@ -278,6 +278,23 @@ fun currentLabel(s: RowLive): String {
     return "Current %.2f m/s → %03.0f°".format(c.norm, c.bearingDeg)
 }
 
+/**
+ * Gauge line: "Gauge 0.55 m · 9.1 °C · 20 min ago". Flags a level above every logged session —
+ * the current model has never seen it (#16). Not a safety warning: club rules and OPW/ESB
+ * notices always come first.
+ */
+fun gaugeLabel(s: RowLive, nowMs: Long = System.currentTimeMillis()): Pair<String, Boolean>? {
+    val g = s.gauge ?: return null
+    val level = g.levelM ?: return null
+    val ageMin = ((nowMs - (g.levelTimeMs ?: g.fetchedMs)) / 60_000).coerceAtLeast(0)
+    val age = if (ageMin < 90) "$ageMin min ago" else "%.0f h ago".format(ageMin / 60.0)
+    val temp = g.tempC?.let { " · %.1f °C".format(it) } ?: ""
+    val unusual = s.maxLoggedGaugeM?.let { level > it + 0.05 } ?: false
+    val stale = if (g.isStale(nowMs)) " (stale)" else ""
+    val note = if (unusual) " · higher than any logged session" else ""
+    return "Gauge %.2f m$temp · $age$stale$note".format(level) to unusual
+}
+
 @Composable
 private fun StatusBar(s: RowLive, onCurrentTap: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -302,6 +319,12 @@ private fun StatusBar(s: RowLive, onCurrentTap: () -> Unit) {
         if (s.recording) {
             Box(Modifier.padding(start = 8.dp).size(12.dp).background(Warn, CircleShape))
         }
+    }
+    gaugeLabel(s)?.let { (text, unusual) ->
+        Text(
+            text, color = if (unusual) Warn else Dim, fontSize = 13.sp,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp), textAlign = TextAlign.End,
+        )
     }
 }
 
