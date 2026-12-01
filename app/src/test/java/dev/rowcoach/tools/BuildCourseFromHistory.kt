@@ -2,9 +2,6 @@ package dev.rowcoach.tools
 
 import dev.rowcoach.course.CourseBuilder
 import dev.rowcoach.course.CourseGpx
-import dev.rowcoach.course.TrackFix
-import dev.rowcoach.physics.haversine
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 
@@ -17,28 +14,12 @@ import java.io.File
  * Skipped when no private directory is given, so CI and other clones never need the data.
  */
 class BuildCourseFromHistory {
-    private val clubLat = 52.726644   // OPW gauge 25343, beside Castleconnell Boat Club
-    private val clubLon = -8.505666
-    private val clubRadiusM = 1500.0
 
     @Test
     fun build() {
-        val dir = System.getProperty("rowcoach.private").orEmpty()
-        assumeTrue("no private data dir given", dir.isNotBlank() && File(dir, "tracks/index.csv").exists())
-        val tracksDir = File(dir, "tracks")
-        val index = tracksDir.resolve("index.csv").readLines().let { lines ->
-            val head = lines[0].split(",")
-            lines.drop(1).map { line -> head.zip(splitCsv(line)).toMap() }
-        }
-        val sessions = index.filter {
-            haversine(it.getValue("lat0").toDouble(), it.getValue("lon0").toDouble(), clubLat, clubLon) < clubRadiusM
-        }
-        val tracks = sessions.map { s ->
-            tracksDir.resolve("${s.getValue("id")}.csv").readLines().drop(1).map { l ->
-                val c = l.split(",")
-                TrackFix(c[0].toDouble(), c[1].toDouble(), c[2].toDouble(), 5.0)
-            }
-        }
+        val dir = History.privateDir()
+        val sessions = History.clubSessions(dir)
+        val tracks = sessions.map { it.fixes }
         val r = CourseBuilder.fromTracks(tracks, "castleconnell", "Castleconnell – O'Briensbridge")
         val out = File(dir, "courses").apply { mkdirs() }
         out.resolve("castleconnell.json").writeText(r.course.toJson())
@@ -56,16 +37,5 @@ class BuildCourseFromHistory {
         }
         out.resolve("report.txt").writeText(text)
         println(text)
-    }
-
-    private fun splitCsv(line: String): List<String> {
-        val out = mutableListOf<String>(); val sb = StringBuilder(); var q = false
-        for (ch in line) when {
-            ch == '"' -> q = !q
-            ch == ',' && !q -> { out += sb.toString(); sb.clear() }
-            else -> sb.append(ch)
-        }
-        out += sb.toString()
-        return out
     }
 }
