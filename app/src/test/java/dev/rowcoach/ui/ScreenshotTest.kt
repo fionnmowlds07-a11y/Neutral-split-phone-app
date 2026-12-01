@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.android.resources.Density
@@ -191,6 +193,36 @@ class ScreenshotTest {
     @Test fun courseRecordBoathouse() = frame {
         val r = dev.rowcoach.course.CourseRecorder.State(phase = dev.rowcoach.course.CourseRecorder.Phase.AT_BOATHOUSE, lastAccuracyM = 4.0)
         RowScreenContent(rowing.copy(recording = false, spm = null, recorder = r), AppSettings(), noop)
+    }
+
+    private fun sampleCourse(): dev.rowcoach.course.Course {
+        // A gently bending ~3.4 km river, lanes 18 m either side of the middle.
+        fun centre(y: Double) = 220 * kotlin.math.sin(y / 3400 * 2.4) - 60 * kotlin.math.sin(y / 700)
+        val ys = (0..340).map { it * 10.0 }
+        val up = dev.rowcoach.course.Geo.line(*ys.map { (centre(it) + 18) to it }.toTypedArray())
+        val down = dev.rowcoach.course.Geo.line(*ys.reversed().map { (centre(it) - 18) to it }.toTypedArray())
+        val draft = dev.rowcoach.course.Course(DEFAULT_COURSE_ID, DEFAULT_COURSE_NAME, version = 2, upLane = up, downLane = down)
+        return draft.copy(
+            landmarks = listOf(
+                dev.rowcoach.course.Landmark("Boathouse", 0.0, dev.rowcoach.course.LandmarkKind.BOATHOUSE),
+                dev.rowcoach.course.Landmark("Head start", 400.0, dev.rowcoach.course.LandmarkKind.START),
+                dev.rowcoach.course.Landmark("Mark 2", 1900.0, dev.rowcoach.course.LandmarkKind.MARK),
+                dev.rowcoach.course.Landmark("Spin", draft.lengthM, dev.rowcoach.course.LandmarkKind.SPIN),
+            ),
+        )
+    }
+
+    @Test fun courseSettings() = frame {
+        val c = sampleCourse()
+        androidx.compose.foundation.layout.Column(Modifier.padding(16.dp)) {
+            CourseSection(c, listOf(c), {}, {}, {}, {}, { _, _, _ -> }, { _, _ -> })
+        }
+    }
+
+    @Test fun courseSettingsEmpty() = frame {
+        androidx.compose.foundation.layout.Column(Modifier.padding(16.dp)) {
+            CourseSection(null, emptyList(), {}, {}, {}, {}, { _, _, _ -> }, { _, _ -> })
+        }
     }
 
     @Test fun sessionDetail() = frame {
