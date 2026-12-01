@@ -88,4 +88,32 @@ class CourseTrackerTest {
         val changes = pos.map { it.heading }.filter { it != Heading.UNKNOWN }.zipWithNext().count { (a, b) -> a != b }
         assertEquals(1, changes)
     }
+
+    @Test
+    fun laneMatchesWhereTheBoatIs() {
+        val pos = run(TrackerFixtures.lap())
+        val turnT = pos.first { it.rawChainageM > 2950 }.tSec
+        val upLeg = pos.filter { it.tSec in 20.0..turnT - 20 }
+        val downLeg = pos.filter { it.tSec > turnT + 60 && it.chainageM > 50 }
+        val upOk = upLeg.count { it.lane == Lane.UP } / upLeg.size.toDouble()
+        val downOk = downLeg.count { it.lane == Lane.DOWN } / downLeg.size.toDouble()
+        assertTrue("up $upOk", upOk > 0.99)
+        assertTrue("down $downOk", downOk > 0.99)
+        assertTrue(upLeg.all { it.onCourse })
+    }
+
+    @Test
+    fun offCourseAfterLeavingTheRiverAndBackOn() {
+        val tr = CourseTracker(TrackerFixtures.course)
+        fun at(t: Double, x: Double, y: Double) = Geo.ll(x, y).let { tr.update(TrackFix(t, it.lat, it.lon, 3.0)) }
+        at(0.0, TrackerFixtures.centre(500.0) + 20, 500.0)
+        // 120 m off to the side (e.g. tied up at a different pontoon) for 30 s.
+        val off = (1..30).map { at(it.toDouble(), TrackerFixtures.centre(500.0) + 140, 500.0) }
+        assertTrue(off.first().onCourse)       // not immediately
+        assertTrue(!off.last().onCourse)       // after 15 s
+        val dist = off.last().courseDistanceM
+        val back = at(31.0, TrackerFixtures.centre(500.0) + 20, 500.0)
+        assertTrue(back.onCourse)
+        assertEquals(dist, off[20].courseDistanceM, 1e-9) // no distance accrued while off course
+    }
 }

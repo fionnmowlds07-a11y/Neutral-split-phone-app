@@ -39,6 +39,8 @@ class CourseTracker(val course: Course) {
     private var heading = Heading.UNKNOWN
     private var candidate = Heading.UNKNOWN
     private var candidateSince = 0.0
+    private var farSince: Double? = null
+    private var onCourse = true
 
     fun reset() {
         hint = null
@@ -46,6 +48,7 @@ class CourseTracker(val course: Course) {
         kf.reset()
         distance = 0.0
         heading = Heading.UNKNOWN; candidate = Heading.UNKNOWN
+        farSince = null; onCourse = true
     }
 
     fun update(f: TrackFix): CoursePosition {
@@ -53,8 +56,10 @@ class CourseTracker(val course: Course) {
         hint = loc.centreSegment
         val prevS = if (kf.initialised) kf.s else null
         kf.update(f.tSec, loc.chainageM, f.accuracyM)
-        prevS?.let { distance += kotlin.math.abs(kf.s - it) }
         updateHeading(f.tSec, kf.v)
+        val (lane, offLane) = chooseLane(loc.distToUpLaneM, loc.distToDownLaneM)
+        updateOnCourse(f.tSec, offLane, loc.chainageM)
+        if (onCourse) prevS?.let { distance += kotlin.math.abs(kf.s - it) }
         val p = CoursePosition(
             tSec = f.tSec,
             rawChainageM = loc.chainageM,
@@ -62,6 +67,9 @@ class CourseTracker(val course: Course) {
             crossFromCentreM = loc.crossFromCentreM,
             alongRiverMps = kf.v,
             heading = heading,
+            lane = lane,
+            offLaneM = offLane,
+            onCourse = onCourse,
             courseDistanceM = distance,
         )
         position = p
@@ -86,9 +94,39 @@ class CourseTracker(val course: Course) {
         }
     }
 
+    /**
+     * The nearer lane, unless both are within [LANE_AMBIGUOUS_M] of each other (narrow sections,
+     * crossing over at the spin) — then the lane that matches the heading.
+     */
+    private fun chooseLane(dUp: Double?, dDown: Double?): Pair<Lane?, Double?> = when {
+        dUp == null && dDown == null -> null to null
+        dDown == null -> Lane.UP to dUp
+        dUp == null -> Lane.DOWN to dDown
+        kotlin.math.abs(dUp - dDown) < LANE_AMBIGUOUS_M && heading != Heading.UNKNOWN ->
+            if (heading == Heading.UP) Lane.UP to dUp else Lane.DOWN to dDown
+        dUp <= dDown -> Lane.UP to dUp
+        else -> Lane.DOWN to dDown
+    }
+
+    /**
+     * Off course when more than [OFF_COURSE_M] from both lanes for [OFF_COURSE_HOLD_S] s (e.g. at
+     * the pontoon, or rowing past the end of the stretch), or well beyond either end.
+     */
+    private fun updateOnCourse(t: Double, offLane: Double?, rawChainage: Double) {
+        val beyondEnds = rawChainage < -END_MARGIN_M || rawChainage > course.lengthM + END_MARGIN_M
+        val far = (offLane ?: 0.0) > OFF_COURSE_M || beyondEnds
+        if (!far) { farSince = null; onCourse = true; return }
+        val since = farSince ?: t.also { farSince = it }
+        if (t - since >= OFF_COURSE_HOLD_S) onCourse = false
+    }
+
     companion object {
         const val HEADING_SPEED = 0.5
         const val HEADING_HOLD_S = 5.0
+        const val LANE_AMBIGUOUS_M = 10.0
+        const val OFF_COURSE_M = 60.0
+        const val OFF_COURSE_HOLD_S = 15.0
+        const val END_MARGIN_M = 100.0
     }
 }
 
