@@ -98,6 +98,8 @@ data class RowLive(
     val windPushMps: Double? = null,
     /** Latest OPW gauge reading (#16), possibly stale (check [GaugeState.isStale]). */
     val gauge: dev.rowcoach.gauge.GaugeState? = null,
+    /** Highest gauge level in any logged session, to flag unusual water. */
+    val maxLoggedGaugeM: Double? = null,
 )
 
 /**
@@ -151,10 +153,11 @@ class RowController(
                 ?.map { dev.rowcoach.current.LevelCurrentModel.Point(it.levelM, it.u, it.sigma) }
                 ?.let(dev.rowcoach.current.LevelCurrentModel::fit)
             val prior = g.levelM?.takeIf { !g.isStale(System.currentTimeMillis()) }?.let { fit?.predict(it) }
+            val maxLogged = dao.maxLoggedGaugeLevel()
             handler?.post {
                 gaugePrior = prior
                 fusion.prior = prior
-                _state.update { it.copy(gauge = g) }
+                _state.update { it.copy(gauge = g, maxLoggedGaugeM = maxLogged) }
                 refreshRiverCurrent(tracker?.position?.takeIf { it.onCourse }?.chainageM)
             }
         }

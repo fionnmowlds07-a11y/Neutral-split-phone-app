@@ -181,6 +181,9 @@ fun SessionDetailContent(
             } else {
                 s.currentSpeed?.let { c -> add("Current" to "%.2f m/s → %03.0f°".format(c, s.currentTowardsDeg ?: 0.0)) }
             }
+            s.gaugeLevelM?.let { l ->
+                add("River gauge" to "%.2f m".format(l) + (s.gaugeTempC?.let { " · %.1f °C".format(it) } ?: ""))
+            }
             add("Strokes" to "${s.strokes}")
             s.avgSpm?.let { add("Avg rate" to "%.1f spm".format(it)) }
         }

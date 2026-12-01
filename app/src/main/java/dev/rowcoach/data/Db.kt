@@ -42,6 +42,9 @@ interface SessionDao {
     )
     suspend fun levelCurrentPoints(courseId: String): List<LevelCurrentRow>
 
+    @Query("SELECT MAX(gaugeLevelM) FROM sessions WHERE gaugeLevelM IS NOT NULL")
+    suspend fun maxLoggedGaugeLevel(): Double?
+
     @Query("DELETE FROM sessions WHERE id = :id")
     suspend fun delete(id: Long)
 
