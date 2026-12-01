@@ -1,12 +1,9 @@
 package dev.rowcoach.tools
 
-import dev.rowcoach.course.Course
 import dev.rowcoach.course.CourseTracker
 import dev.rowcoach.course.Heading
 import dev.rowcoach.course.Lane
-import dev.rowcoach.course.TrackFix
 import dev.rowcoach.physics.haversine
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 
@@ -31,23 +28,13 @@ class ReplayHistoryOnCourse {
 
     @Test
     fun replay() {
-        val dir = System.getProperty("rowcoach.private").orEmpty()
-        assumeTrue(dir.isNotBlank() && File(dir, "tracks/index.csv").exists())
-        val course = Course.fromJson(
-            listOf("src/main/assets/courses/castleconnell.json", "app/src/main/assets/courses/castleconnell.json")
-                .map { File(it) }.first { it.exists() }.readText(),
-        )
-        val tracks = File(dir, "tracks")
-        val index = tracks.resolve("index.csv").readLines().drop(1).map { it.split(",") }
+        val dir = History.privateDir()
+        val course = History.bundledCourse()
         val rows = mutableListOf<String>()
         var headingOk = 0; var headingN = 0; var laneOk = 0; var laneN = 0
-        for (r in index) {
-            // Columns: id, date (quoted, contains commas)… lat0/lon0 are the 4th/3rd from the end.
-            val lat0 = r[r.size - 3].toDouble(); val lon0 = r[r.size - 2].toDouble()
-            if (haversine(lat0, lon0, 52.726644, -8.505666) > 1500) continue
-            val lines = tracks.resolve("${r[0]}.csv").readLines().drop(1).map { it.split(",") }
-            val fixes = lines.map { TrackFix(it[0].toDouble(), it[1].toDouble(), it[2].toDouble(), 5.0) }
-            val watchDist = lines.lastOrNull { it[5].isNotBlank() }?.get(5)?.toDouble() ?: Double.NaN
+        for (session in History.clubSessions(dir)) {
+            val fixes = session.fixes
+            val watchDist = session.watchDistM ?: Double.NaN
             val gpsPath = fixes.zipWithNext().sumOf { (a, b) -> haversine(a.lat, a.lon, b.lat, b.lon) }
             val tracker = CourseTracker(course)
             val pos = fixes.map(tracker::update)

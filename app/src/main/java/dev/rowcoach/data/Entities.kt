@@ -20,6 +20,12 @@ data class SessionEntity(
     /** Current vector in force at the end of the session (m/s, towards bearing). */
     val currentSpeed: Double? = null,
     val currentTowardsDeg: Double? = null,
+    /** River-aligned current for the session (#14): U ± sigma and its main source. DB v3. */
+    val riverU: Double? = null,
+    val riverUSigma: Double? = null,
+    val riverUMethod: String? = null,
+    /** Course id the session was rowed on, if any. DB v3. */
+    val courseId: String? = null,
 )
 
 /** 1 Hz GPS samples. */

@@ -33,6 +33,15 @@ class CourseRepositoryTest {
     }
 
     @Test
+    fun shapeOnlyUpdatesKeepTheVersion() {
+        val repo = CourseRepository(tmp.newFolder("v"))
+        repo.save(course())
+        val withShape = repo.get("castleconnell")!!.copy(currentShape = List(10) { 1.0 })
+        assertEquals(1, repo.save(withShape, bumpVersion = false).version)
+        assertEquals(10, repo.get("castleconnell")!!.currentShape!!.size)
+    }
+
+    @Test
     fun corruptFileIsSkippedNotFatal() {
         val dir = tmp.newFolder("c")
         val repo = CourseRepository(dir)

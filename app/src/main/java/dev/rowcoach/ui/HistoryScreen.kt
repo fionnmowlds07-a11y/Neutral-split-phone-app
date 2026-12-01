@@ -175,7 +175,12 @@ fun SessionDetailContent(
             add("GPS distance" to "%.0f m".format(gDist))
             add("Avg water split" to formatSplit(avgSplit(wDist, duration)))
             add("Avg GPS split" to formatSplit(avgSplit(gDist, duration)))
-            s.currentSpeed?.let { c -> add("Current" to "%.2f m/s → %03.0f°".format(c, s.currentTowardsDeg ?: 0.0)) }
+            val ru = s.riverU
+            if (ru != null) {
+                add("River current" to "%.2f ± %.2f m/s (%s)".format(ru, s.riverUSigma ?: 0.0, s.riverUMethod?.lowercase() ?: "?"))
+            } else {
+                s.currentSpeed?.let { c -> add("Current" to "%.2f m/s → %03.0f°".format(c, s.currentTowardsDeg ?: 0.0)) }
+            }
             add("Strokes" to "${s.strokes}")
             s.avgSpm?.let { add("Avg rate" to "%.1f spm".format(it)) }
         }

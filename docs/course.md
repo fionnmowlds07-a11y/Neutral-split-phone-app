@@ -40,3 +40,22 @@ A GPX of a normal outing (e.g. from Strava) works as a quick start. The track is
 ## Files
 
 Courses are JSON files (`format: rowcoach-course`) in the app's private storage, one per course id. **Export GPX** writes the lanes as tracks and landmarks as waypoints, for checking in any map tool.
+
+## The current on the course (#14)
+
+Off a course the app uses one drift-measured current vector everywhere. On the course, the current is modelled along the river:
+
+```
+c(s) = U · k(s) · d(s)
+```
+
+- **d(s)**: the downstream direction at chainage *s*, from the course. The correction turns with every bend. One vector measured on one leg is wrong on the next: in a 90° bend it leaves water speed about 0.46 m/s (~15 s/500 m) wrong at a 0.5 m/s current.
+- **k(s)**: the current's relative speed along the course (mean 1), in 100 m bins. It's learned after each session from pass pairs, stored with the course, and starts uniform.
+- **U**: today's mean current speed, combined from:
+  - **Drifts:** only the along-river part of a drift is current. The sideways part is mostly wind push and is shown but not used.
+  - **Pass pairs:** going up and coming down the same 250 m at a matched stroke rate (±2 spm), `U·k = (v_down − v_up)/2`. No stopping needed, but stroke rate is a rough proxy for effort, so expect ±0.1–0.3 m/s per pair.
+  - **The river gauge** (#16), as a starting value.
+
+  These are combined by inverse-variance weighting. Drifts lose weight as they age (the current changes during a session), so the status bar shows `U ± σ` and which source dominates.
+
+**What the watch history showed (Sep–Oct 2026):** U was within ±0.13 m/s on every session, i.e. no measurable current. The old Shannon below Parteen Weir mostly carries the compensation flow, and a strong current comes when the ESB spills. When U is within twice its uncertainty, the app says *"No measurable current"* rather than show a falsely precise number.

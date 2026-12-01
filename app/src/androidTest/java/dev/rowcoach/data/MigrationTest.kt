@@ -15,6 +15,20 @@ class MigrationTest {
     val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), RowDb::class.java)
 
     @Test
+    fun v2SessionsSurviveV3() {
+        helper.createDatabase("m3.db", 2).use { db ->
+            db.execSQL("INSERT INTO sessions (id, startMs, durationSec, distanceM, strokes) VALUES (1, 0, 600, 2500, 240)")
+        }
+        helper.runMigrationsAndValidate("m3.db", 3, true, RowDb.MIGRATION_2_3).use { db ->
+            db.query("SELECT COUNT(*), MAX(riverU) FROM sessions").use { c ->
+                c.moveToFirst()
+                assertEquals(1, c.getInt(0))
+                assertEquals(true, c.isNull(1))
+            }
+        }
+    }
+
+    @Test
     fun v1SessionsAndSamplesSurviveV2() {
         helper.createDatabase("m.db", 1).use { db ->
             db.execSQL("INSERT INTO sessions (id, startMs, durationSec, distanceM, strokes) VALUES (1, 0, 600, 2500, 240)")
