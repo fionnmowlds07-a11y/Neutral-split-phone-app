@@ -123,7 +123,10 @@ private fun CourseSettingsBlock(s: AppSettings, onRecordCourse: (CourseRecorder.
         if (uri == null) return@rememberLauncherForActivityResult
         runCatching {
             val text = ctx.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
-            CourseGpx.importCourse(text, s.activeCourseId ?: DEFAULT_COURSE_ID, course?.name ?: DEFAULT_COURSE_NAME)
+            // A course file built elsewhere (e.g. from watch history) keeps its landmarks; a GPX of an
+            // outing is turned into a course here.
+            if (text.trimStart().startsWith("{")) Course.fromJson(text)
+            else CourseGpx.importCourse(text, s.activeCourseId ?: DEFAULT_COURSE_ID, course?.name ?: DEFAULT_COURSE_NAME)
         }.onSuccess {
             saveAndActivate(it)
             Toast.makeText(ctx, "Imported course: %.0f m".format(it.lengthM), Toast.LENGTH_LONG).show()
@@ -136,7 +139,7 @@ private fun CourseSettingsBlock(s: AppSettings, onRecordCourse: (CourseRecorder.
         course = course,
         allCourses = all,
         onRecord = onRecordCourse,
-        onImportGpx = { importer.launch(arrayOf("application/gpx+xml", "application/octet-stream", "text/xml", "*/*")) },
+        onImportGpx = { importer.launch(arrayOf("application/gpx+xml", "application/json", "application/octet-stream", "text/xml", "*/*")) },
         onExportGpx = { c ->
             val uri = Exporters.saveToDownloads(ctx, "course_${c.id}_v${c.version}.gpx", "application/gpx+xml", CourseGpx.export(c))
             Toast.makeText(ctx, if (uri != null) "Saved to Downloads/RowCoach" else "Export failed", Toast.LENGTH_SHORT).show()
