@@ -1,6 +1,7 @@
 package dev.rowcoach.course
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Synthetic course and boat for tracker tests: a gently bending 3 km river, lanes ±20 m. */
@@ -73,5 +74,18 @@ class CourseTrackerTest {
         val pos = run(fixes)
         val after = pos.first { it.tSec > 270 }
         assertEquals(after.rawChainageM, after.chainageM, 15.0)
+    }
+
+    @Test
+    fun headingIsUpThenDownAndStableAtTheSpin() {
+        val pos = run(TrackerFixtures.lap(pause = 60))
+        val turnT = pos.first { it.rawChainageM > 2950 }.tSec
+        val beforeSpin = pos.filter { it.tSec in 30.0..turnT - 10 }
+        val afterSpin = pos.filter { it.tSec > turnT + 90 && it.chainageM > 50 }
+        assertTrue(beforeSpin.all { it.heading == Heading.UP })
+        assertTrue(afterSpin.all { it.heading == Heading.DOWN })
+        // Exactly one change of heading over the lap.
+        val changes = pos.map { it.heading }.filter { it != Heading.UNKNOWN }.zipWithNext().count { (a, b) -> a != b }
+        assertEquals(1, changes)
     }
 }

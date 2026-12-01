@@ -36,12 +36,16 @@ class CourseTracker(val course: Course) {
     var position: CoursePosition? = null; private set
     private val kf = ChainageFilter()
     private var distance = 0.0
+    private var heading = Heading.UNKNOWN
+    private var candidate = Heading.UNKNOWN
+    private var candidateSince = 0.0
 
     fun reset() {
         hint = null
         position = null
         kf.reset()
         distance = 0.0
+        heading = Heading.UNKNOWN; candidate = Heading.UNKNOWN
     }
 
     fun update(f: TrackFix): CoursePosition {
@@ -50,16 +54,41 @@ class CourseTracker(val course: Course) {
         val prevS = if (kf.initialised) kf.s else null
         kf.update(f.tSec, loc.chainageM, f.accuracyM)
         prevS?.let { distance += kotlin.math.abs(kf.s - it) }
+        updateHeading(f.tSec, kf.v)
         val p = CoursePosition(
             tSec = f.tSec,
             rawChainageM = loc.chainageM,
             chainageM = kf.s,
             crossFromCentreM = loc.crossFromCentreM,
             alongRiverMps = kf.v,
+            heading = heading,
             courseDistanceM = distance,
         )
         position = p
         return p
+    }
+
+    /**
+     * Heading from the filtered along-river speed with hysteresis: a new heading must hold
+     * beyond ±[HEADING_SPEED] m/s for [HEADING_HOLD_S] s, so drifting, sitting at the spin or a
+     * noisy fix doesn't flip it.
+     */
+    private fun updateHeading(t: Double, v: Double) {
+        val now = when {
+            v > HEADING_SPEED -> Heading.UP
+            v < -HEADING_SPEED -> Heading.DOWN
+            else -> Heading.UNKNOWN
+        }
+        if (now == Heading.UNKNOWN || now == heading) { candidate = Heading.UNKNOWN; return }
+        if (now != candidate) { candidate = now; candidateSince = t }
+        if (t - candidateSince >= HEADING_HOLD_S || heading == Heading.UNKNOWN) {
+            heading = now; candidate = Heading.UNKNOWN
+        }
+    }
+
+    companion object {
+        const val HEADING_SPEED = 0.5
+        const val HEADING_HOLD_S = 5.0
     }
 }
 
