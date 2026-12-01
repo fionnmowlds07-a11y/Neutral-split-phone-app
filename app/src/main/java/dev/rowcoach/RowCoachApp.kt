@@ -40,9 +40,11 @@ class RowCoachApp : Application() {
         val bundled = runCatching {
             assets.open("courses/castleconnell.json").bufferedReader().use { dev.rowcoach.course.Course.fromJson(it.readText()) }
         }.getOrNull() ?: return
-        courses.installBundled(bundled)
-        val s = settings.flow.first()
-        if (s.activeCourseId == null) settings.setActiveCourse(bundled.id)
+        // Only activate on the install itself: if the crew later chose "stop using course",
+        // relaunching the app must not switch it back on.
+        if (courses.installBundled(bundled) && settings.flow.first().activeCourseId == null) {
+            settings.setActiveCourse(bundled.id)
+        }
     }
 
     companion object {
