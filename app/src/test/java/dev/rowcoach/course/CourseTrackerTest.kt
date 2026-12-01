@@ -47,4 +47,31 @@ class CourseTrackerTest {
         assertEquals(1234.0, pos.rawChainageM, 15.0) // bend: chainage is along the river, not straight north
         assertEquals(20.0, pos.crossFromCentreM, 2.0)
     }
+
+    private fun run(fixes: List<TrackFix>): List<CoursePosition> {
+        val tr = CourseTracker(TrackerFixtures.course)
+        return fixes.map(tr::update)
+    }
+
+    @Test
+    fun filteredSpeedAndDistanceIgnoreNoiseAndWeave() {
+        for (dt in listOf(1.0, 4.0)) {
+            val pos = run(TrackerFixtures.lap(speed = 4.0, dt = dt))
+            // Mid up-leg: along-river speed ≈ +4 m/s; mid down-leg ≈ −4 m/s.
+            val up = pos.filter { it.chainageM in 500.0..2500.0 && it.tSec < 600 }
+            val down = pos.filter { it.chainageM in 500.0..2500.0 && it.tSec > 800 }
+            assertEquals("dt=$dt", 4.0, up.map { it.alongRiverMps }.average(), 0.1)
+            assertEquals("dt=$dt", -4.0, down.map { it.alongRiverMps }.average(), 0.1)
+            // Out ~2,970 m and back ~2,970 m of river: course distance ≈ 5,940 m (raw GPS would over-read).
+            assertEquals("dt=$dt", 5940.0, pos.last().courseDistanceM, 60.0)
+        }
+    }
+
+    @Test
+    fun recoversAfterGpsGap() {
+        val fixes = TrackerFixtures.lap().filterNot { it.tSec in 200.0..260.0 } // 60 s outage mid up-leg
+        val pos = run(fixes)
+        val after = pos.first { it.tSec > 270 }
+        assertEquals(after.rawChainageM, after.chainageM, 15.0)
+    }
 }

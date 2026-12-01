@@ -34,22 +34,90 @@ data class CoursePosition(
 class CourseTracker(val course: Course) {
     private var hint: Int? = null
     var position: CoursePosition? = null; private set
+    private val kf = ChainageFilter()
+    private var distance = 0.0
 
     fun reset() {
         hint = null
         position = null
+        kf.reset()
+        distance = 0.0
     }
 
     fun update(f: TrackFix): CoursePosition {
         val loc = course.locate(LatLon(f.lat, f.lon), hint)
         hint = loc.centreSegment
+        val prevS = if (kf.initialised) kf.s else null
+        kf.update(f.tSec, loc.chainageM, f.accuracyM)
+        prevS?.let { distance += kotlin.math.abs(kf.s - it) }
         val p = CoursePosition(
             tSec = f.tSec,
             rawChainageM = loc.chainageM,
-            chainageM = loc.chainageM,
+            chainageM = kf.s,
             crossFromCentreM = loc.crossFromCentreM,
+            alongRiverMps = kf.v,
+            courseDistanceM = distance,
         )
         position = p
         return p
+    }
+}
+
+/**
+ * 1-D constant-velocity Kalman filter on chainage: state [s, v].
+ *
+ * Chainage already ignores sideways wobble (it's a projection onto the river), and the filter
+ * then removes GPS jitter along the river, giving a clean along-river speed and a distance that
+ * doesn't grow with noise. Handles any time step (1 s phone fixes, 3–5 s watch fixes, gaps).
+ * A measurement more than [gateSigma] σ from the prediction is treated as an outlier; after
+ * [maxOutliers] in a row (e.g. after a long GPS gap) the filter re-initialises at the measurement.
+ */
+class ChainageFilter(
+    /** Acceleration noise spectral density, m²/s³. Small: boat speed averaged over strokes changes slowly. */
+    private val q: Double = 0.05,
+    private val gateSigma: Double = 5.0,
+    private val maxOutliers: Int = 3,
+) {
+    var s = 0.0; private set
+    var v = 0.0; private set
+    private var p00 = 0.0; private var p01 = 0.0; private var p11 = 0.0
+    private var t = 0.0
+    var initialised = false; private set
+    private var outliers = 0
+
+    fun reset() { initialised = false; outliers = 0 }
+
+    fun update(tSec: Double, z: Double, accuracyM: Double) {
+        val r = (accuracyM.coerceAtLeast(1.0)).let { it * it }
+        if (!initialised) {
+            s = z; v = 0.0; p00 = r; p01 = 0.0; p11 = 4.0; t = tSec
+            initialised = true
+            return
+        }
+        val dt = (tSec - t).coerceAtLeast(0.0)
+        t = tSec
+        // Predict.
+        s += v * dt
+        val n00 = p00 + 2 * dt * p01 + dt * dt * p11 + q * dt * dt * dt / 3
+        val n01 = p01 + dt * p11 + q * dt * dt / 2
+        val n11 = p11 + q * dt
+        p00 = n00; p01 = n01; p11 = n11
+        // Gate.
+        val innov = z - s
+        val sVar = p00 + r
+        if (innov * innov > gateSigma * gateSigma * sVar) {
+            if (++outliers >= maxOutliers) { initialised = false; update(tSec, z, accuracyM) }
+            return
+        }
+        outliers = 0
+        // Update.
+        val k0 = p00 / sVar
+        val k1 = p01 / sVar
+        s += k0 * innov
+        v += k1 * innov
+        val u00 = (1 - k0) * p00
+        val u01 = (1 - k0) * p01
+        val u11 = p11 - k1 * p01
+        p00 = u00; p01 = u01; p11 = u11
     }
 }
