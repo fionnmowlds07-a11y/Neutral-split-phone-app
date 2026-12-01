@@ -17,6 +17,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -34,6 +35,8 @@ android {
 }
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+// Migration tests read the exported schemas.
+android.sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
 
 // Local-only tools (e.g. building the course from a watch history) run as unit tests and are
 // skipped unless a private data directory is given: -ProwcoachPrivate=/path/to/private
@@ -61,4 +64,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     debugImplementation(libs.androidx.ui.tooling)
     testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.room.testing)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }
