@@ -59,6 +59,16 @@ class CourseBuilderTest {
     }
 
     @Test
+    fun oneWaySessionsOnlyGiveAClearError() {
+        // Each session is a single up pass (rowed away and never came back on the watch).
+        val oneWay = (1..3).map { seed -> session(seed.toLong(), 1).let { s -> s.take(s.size / 2) } }
+        val e = org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            CourseBuilder.fromTracks(oneWay, "c", "C")
+        }
+        assertTrue(e.message!!.isNotBlank())
+    }
+
+    @Test
     fun medianOfEvenAndOdd() {
         assertEquals(2.0, CourseBuilder.median(listOf(3.0, 1.0, 2.0)), 1e-12)
         assertEquals(2.5, CourseBuilder.median(listOf(4.0, 1.0, 2.0, 3.0)), 1e-12)

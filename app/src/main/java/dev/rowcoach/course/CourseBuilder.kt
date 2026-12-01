@@ -41,7 +41,8 @@ object CourseBuilder {
 
         // Provisional centreline from the densest up+down pair in one session.
         val bestLap = perTrack.flatMap { ps -> ps.zipWithNext().filter { (a, b) -> a.direction == PassDirection.UP && b.direction == PassDirection.DOWN } }
-            .maxBy { (a, b) -> a.fixes.size + b.fixes.size }
+            .maxByOrNull { (a, b) -> a.fixes.size + b.fixes.size }
+            ?: throw IllegalArgumentException("No session has an up pass followed by a down pass to start from")
         val provisional = Centreline.build(
             TrackCleaner.clean(bestLap.first.fixes).line, TrackCleaner.clean(bestLap.second.fixes).line,
         )
