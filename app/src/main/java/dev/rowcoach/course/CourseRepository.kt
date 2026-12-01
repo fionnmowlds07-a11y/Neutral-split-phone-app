@@ -38,4 +38,15 @@ class CourseRepository(private val dir: File) {
     }
 
     fun delete(id: String) = file(id).delete()
+
+    /**
+     * Installs a course shipped with the app if this phone doesn't have one with that id yet.
+     * A course the crew has recorded, re-recorded or edited is never overwritten.
+     * Returns true if it was installed.
+     */
+    fun installBundled(bundled: Course): Boolean {
+        if (file(bundled.id).exists()) return false
+        save(bundled)
+        return true
+    }
 }
