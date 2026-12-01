@@ -1,0 +1,72 @@
+package dev.rowcoach.course
+
+enum class LandmarkKind { BOATHOUSE, SPIN, MARK, START, FINISH }
+
+/** A named place on the course, located by chainage (metres from the boathouse along the river). */
+data class Landmark(val name: String, val chainageM: Double, val kind: LandmarkKind)
+
+/**
+ * Our stretch of river: the lanes actually rowed, plus named landmarks.
+ *
+ * - [upLane] runs from the boathouse **upstream** (towards O'Briensbridge on the home course).
+ * - [downLane] runs **downstream** back to the boathouse, in its own direction of travel.
+ *
+ * Which bank each lane is on is not encoded anywhere; it's whatever the crew rowed when the
+ * course was recorded. Either lane may be missing while a course is being built up.
+ */
+data class Course(
+    val id: String,
+    val name: String,
+    val version: Int = 1,
+    val upLane: Polyline? = null,
+    val downLane: Polyline? = null,
+    val landmarks: List<Landmark> = emptyList(),
+    val notes: String = "",
+) {
+    init {
+        require(upLane != null || downLane != null) { "A course needs at least one lane" }
+    }
+
+    fun toJson(): String = Json.write(
+        mapOf(
+            "format" to "rowcoach-course",
+            "formatVersion" to 1,
+            "id" to id,
+            "name" to name,
+            "version" to version,
+            "notes" to notes,
+            "upLane" to upLane?.let(::encodeLine),
+            "downLane" to downLane?.let(::encodeLine),
+            "landmarks" to landmarks.map { mapOf("name" to it.name, "chainageM" to round1(it.chainageM), "kind" to it.kind.name) },
+        ),
+    )
+
+    companion object {
+        /** 6 decimal places ≈ 0.1 m, which is plenty for GPS-derived lines. */
+        private fun encodeLine(p: Polyline) = p.points.map { listOf(round6(it.lat), round6(it.lon)) }
+        private fun round6(d: Double) = Math.round(d * 1e6) / 1e6
+        private fun round1(d: Double) = Math.round(d * 10) / 10.0
+
+        @Suppress("UNCHECKED_CAST")
+        private fun decodeLine(v: Any?): Polyline? = (v as? List<List<Double>>)?.let { pts ->
+            Polyline(pts.map { LatLon(it[0], it[1]) })
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        fun fromJson(text: String): Course {
+            val m = Json.parse(text) as Map<String, Any?>
+            require(m["format"] == "rowcoach-course") { "Not a RowCoach course file" }
+            return Course(
+                id = m["id"] as String,
+                name = m["name"] as String,
+                version = (m["version"] as Double).toInt(),
+                notes = m["notes"] as? String ?: "",
+                upLane = decodeLine(m["upLane"]),
+                downLane = decodeLine(m["downLane"]),
+                landmarks = (m["landmarks"] as? List<Map<String, Any?>>).orEmpty().map {
+                    Landmark(it["name"] as String, it["chainageM"] as Double, LandmarkKind.valueOf(it["kind"] as String))
+                },
+            )
+        }
+    }
+}
