@@ -26,7 +26,7 @@ class RowCoachApp : Application() {
         db = RowDb.create(this)
         settings = SettingsRepo(this)
         courses = CourseRepository(java.io.File(filesDir, "courses"))
-        row = RowController(this, db.dao(), settings, appScope)
+        row = RowController(this, db.dao(), settings, appScope, courses)
         appScope.launch { db.dao().deleteEmptyUnfinished() }
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Active session", NotificationManager.IMPORTANCE_LOW),
