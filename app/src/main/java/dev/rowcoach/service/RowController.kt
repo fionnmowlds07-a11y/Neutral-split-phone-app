@@ -96,6 +96,8 @@ data class RowLive(
     val riverCurrent: UEstimate? = null,
     /** Cross-river push measured by the last drift on the course — mostly wind. */
     val windPushMps: Double? = null,
+    /** Latest OPW gauge reading (#16), possibly stale (check [GaugeState.isStale]). */
+    val gauge: dev.rowcoach.gauge.GaugeState? = null,
 )
 
 /**
@@ -108,6 +110,7 @@ class RowController(
     private val settings: SettingsRepo,
     private val scope: CoroutineScope,
     private val courses: CourseRepository,
+    private val gauge: dev.rowcoach.gauge.GaugeRepository,
 ) {
     private val _state = MutableStateFlow(RowLive())
     val state: StateFlow<RowLive> = _state
@@ -128,6 +131,34 @@ class RowController(
     /** River-aligned current (#14): fusion of drifts and pass pairs, per course. */
     private var fusion = CurrentFusion()
     private var passPairs: PassPairEstimator? = null
+    /** Starting estimate of U from the gauge level, re-applied whenever the fusion is reset. */
+    private var gaugePrior: UEstimate? = null
+    private var fetchGauge = true
+
+    /** Gauge every 30 min while on the water; the network call runs on IO, results on the sensor thread. */
+    private val gaugeTicker = object : Runnable {
+        override fun run() {
+            if (fetchGauge) refreshGauge()
+            handler?.postDelayed(this, 30 * 60 * 1000L)
+        }
+    }
+
+    private fun refreshGauge() {
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val g = gauge.refresh() ?: return@launch
+            val c = course
+            val fit = c?.let { dao.levelCurrentPoints(it.id) }
+                ?.map { dev.rowcoach.current.LevelCurrentModel.Point(it.levelM, it.u, it.sigma) }
+                ?.let(dev.rowcoach.current.LevelCurrentModel::fit)
+            val prior = g.levelM?.takeIf { !g.isStale(System.currentTimeMillis()) }?.let { fit?.predict(it) }
+            handler?.post {
+                gaugePrior = prior
+                fusion.prior = prior
+                _state.update { it.copy(gauge = g) }
+                refreshRiverCurrent(tracker?.position?.takeIf { it.onCourse }?.chainageM)
+            }
+        }
+    }
     /** Hybrid distance (course while on course, GPS while off) and the last values it was built from. */
     private var trackDist = 0.0
     private var lastCourseDist: Double? = null
@@ -183,6 +214,7 @@ class RowController(
             sm.registerListener(sensorListener, it, 10_000, h) // ~100 Hz
         }
         h.postDelayed(ticker, 250)
+        h.post(gaugeTicker)
         settingsJob = scope.launch { settings.flow.collect { s -> handler?.post { applySettings(s) } } }
         _state.update { it.copy(active = true) }
     }
@@ -193,6 +225,7 @@ class RowController(
         calTotal = s.driftSeconds
         engine.useWaterDistance = s.pieceUsesWater
         beeper.enabled = s.beeps
+        fetchGauge = s.fetchGauge
         if (s.activeCourseId != courseId) {
             courseId = s.activeCourseId
             course = s.activeCourseId?.let { courses.get(it) }
@@ -213,6 +246,7 @@ class RowController(
         sm.unregisterListener(sensorListener)
         settingsJob?.cancel(); settingsJob = null
         h.removeCallbacks(ticker)
+        h.removeCallbacks(gaugeTicker)
         h.post {
             finishRecordingOnThread()
             engine.dismiss()
@@ -260,6 +294,7 @@ class RowController(
         learnCurrentShape()
         val riverU = _state.value.riverCurrent
         val rowedCourse = course?.id
+        val g = _state.value.gauge
         val id = sessionId
         flush()
         val st = _state.value
@@ -285,6 +320,9 @@ class RowController(
                     riverUSigma = riverU?.sigma,
                     riverUMethod = riverU?.method?.name,
                     courseId = rowedCourse,
+                    gaugeLevelM = g?.levelM,
+                    gaugeTempC = g?.tempC,
+                    gaugeTimeMs = g?.levelTimeMs,
                 ),
             )
         }
@@ -452,7 +490,7 @@ class RowController(
     }
 
     private fun resetRiverCurrent() {
-        fusion = CurrentFusion()
+        fusion = CurrentFusion().also { it.prior = gaugePrior }
         passPairs = course?.let { PassPairEstimator(it, ShapeLearner.currentShape(it)) }
         _state.update { it.copy(riverCurrent = null, windPushMps = null) }
     }

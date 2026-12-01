@@ -31,6 +31,17 @@ interface SessionDao {
     @Query("SELECT * FROM samples WHERE sessionId = :id ORDER BY tMs")
     suspend fun samples(id: Long): List<SampleEntity>
 
+    /**
+     * (level, U) points for the level → current model. Sessions whose U came mainly from the
+     * gauge itself are excluded, or the model would learn from its own predictions.
+     */
+    @Query(
+        "SELECT gaugeLevelM AS levelM, riverU AS u, riverUSigma AS sigma FROM sessions " +
+            "WHERE gaugeLevelM IS NOT NULL AND riverU IS NOT NULL AND riverUSigma IS NOT NULL " +
+            "AND (riverUMethod IS NULL OR riverUMethod != 'GAUGE') AND courseId = :courseId",
+    )
+    suspend fun levelCurrentPoints(courseId: String): List<LevelCurrentRow>
+
     @Query("DELETE FROM sessions WHERE id = :id")
     suspend fun delete(id: Long)
 
@@ -41,7 +52,7 @@ interface SessionDao {
 
 @Database(
     entities = [SessionEntity::class, SampleEntity::class, PieceEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class RowDb : RoomDatabase() {
@@ -49,7 +60,7 @@ abstract class RowDb : RoomDatabase() {
 
     companion object {
         fun create(ctx: Context) = Room.databaseBuilder(ctx, RowDb::class.java, "rowcoach.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
 
         /** v2 (#13): course position on each sample. Nullable columns, so old rows stay valid. */
@@ -71,5 +82,16 @@ abstract class RowDb : RoomDatabase() {
                 db.execSQL("ALTER TABLE sessions ADD COLUMN courseId TEXT")
             }
         }
+
+        /** v4 (#16): river gauge level and temperature per session. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE sessions ADD COLUMN gaugeLevelM REAL")
+                db.execSQL("ALTER TABLE sessions ADD COLUMN gaugeTempC REAL")
+                db.execSQL("ALTER TABLE sessions ADD COLUMN gaugeTimeMs INTEGER")
+            }
+        }
     }
 }
+
+data class LevelCurrentRow(val levelM: Double, val u: Double, val sigma: Double)

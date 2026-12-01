@@ -26,6 +26,10 @@ data class SessionEntity(
     val riverUMethod: String? = null,
     /** Course id the session was rowed on, if any. DB v3. */
     val courseId: String? = null,
+    /** OPW gauge at the time of the session (#16): level (m), water temperature (°C), reading time. DB v4. */
+    val gaugeLevelM: Double? = null,
+    val gaugeTempC: Double? = null,
+    val gaugeTimeMs: Long? = null,
 )
 
 /** 1 Hz GPS samples. */
