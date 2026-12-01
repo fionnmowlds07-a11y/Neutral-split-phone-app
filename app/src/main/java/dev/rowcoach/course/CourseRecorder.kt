@@ -1,7 +1,5 @@
 package dev.rowcoach.course
 
-import dev.rowcoach.physics.Vec2
-
 /**
  * Guided recording of the course by rowing it:
  *
@@ -36,10 +34,13 @@ class CourseRecorder {
     private var boathouse: LatLon? = null
     private var spin: LatLon? = null
     private var last: TrackFix? = null
+    private var upLength = 0.0
+    private var downLength = 0.0
 
     fun begin(mode: Mode = Mode.FULL) {
         up.clear(); down.clear(); atBoathouse.clear(); marks.clear()
         boathouse = null; spin = null; last = null
+        upLength = 0.0; downLength = 0.0
         val phase = when (mode) {
             Mode.FULL -> Phase.AT_BOATHOUSE
             Mode.UP_ONLY -> Phase.UP
@@ -54,13 +55,13 @@ class CourseRecorder {
         last = f
         when (state.phase) {
             Phase.AT_BOATHOUSE -> { atBoathouse += f; while (atBoathouse.size > 15) atBoathouse.removeAt(0) }
-            Phase.UP -> up += f
-            Phase.DOWN -> down += f
+            Phase.UP -> { upLength += step(up.lastOrNull(), f); up += f }
+            Phase.DOWN -> { downLength += step(down.lastOrNull(), f); down += f }
             Phase.IDLE -> return
         }
         state = state.copy(
             upFixes = up.size, downFixes = down.size,
-            upLengthM = pathLength(up), downLengthM = pathLength(down),
+            upLengthM = upLength, downLengthM = downLength,
             lastAccuracyM = f.accuracyM,
         )
     }
@@ -116,16 +117,7 @@ class CourseRecorder {
         return course
     }
 
-    private fun pathLength(f: List<TrackFix>): Double {
-        if (f.size < 2) return 0.0
-        val l = Polyline(listOf(LatLon(f[0].lat, f[0].lon), LatLon(f[0].lat, f[0].lon)))
-        var sum = 0.0
-        var prev: Vec2 = l.toLocal(LatLon(f[0].lat, f[0].lon))
-        for (i in 1 until f.size) {
-            val p = l.toLocal(LatLon(f[i].lat, f[i].lon))
-            sum += (p - prev).norm
-            prev = p
-        }
-        return sum
-    }
+    /** Running length is added per fix (O(1)) rather than re-measuring the lane every fix. */
+    private fun step(a: TrackFix?, b: TrackFix): Double =
+        if (a == null) 0.0 else dev.rowcoach.physics.haversine(a.lat, a.lon, b.lat, b.lon)
 }
