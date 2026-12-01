@@ -219,6 +219,15 @@ class ScreenshotTest {
         }
     }
 
+    @Test fun courseSettingsCastleconnell() = frame {
+        val f = listOf("src/main/assets/courses/castleconnell.json", "app/src/main/assets/courses/castleconnell.json")
+            .map { java.io.File(it) }.first { it.exists() }
+        val c = dev.rowcoach.course.Course.fromJson(f.readText())
+        androidx.compose.foundation.layout.Column(Modifier.padding(16.dp)) {
+            CourseSection(c, listOf(c), {}, {}, {}, {}, { _, _, _ -> }, { _, _ -> })
+        }
+    }
+
     @Test fun courseSettingsEmpty() = frame {
         androidx.compose.foundation.layout.Column(Modifier.padding(16.dp)) {
             CourseSection(null, emptyList(), {}, {}, {}, {}, { _, _, _ -> }, { _, _ -> })
