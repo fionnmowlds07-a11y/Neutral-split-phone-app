@@ -49,6 +49,17 @@ data class Course(
         )
     }
 
+    /**
+     * Compass bearing the water flows **towards** at [chainageM]: the reverse of the upstream
+     * centreline direction. This is the current's direction for the river-aligned current
+     * model (#14), so it follows every bend instead of using one direction for the whole course.
+     */
+    fun downstreamBearingAt(chainageM: Double): Double = (centreline.bearingAt(chainageM) + 180.0) % 360.0
+
+    /** Unit vector (east, north) pointing downstream at [chainageM]. */
+    fun downstreamUnitAt(chainageM: Double): dev.rowcoach.physics.Vec2 =
+        dev.rowcoach.physics.Vec2.fromSpeedBearing(1.0, downstreamBearingAt(chainageM))
+
     fun toJson(): String = Json.write(
         mapOf(
             "format" to "rowcoach-course",

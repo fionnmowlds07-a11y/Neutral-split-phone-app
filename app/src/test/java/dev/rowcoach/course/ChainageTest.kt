@@ -39,3 +39,17 @@ class ChainageTest {
         assertTrue(full.centreSegment > 0)
     }
 }
+
+class RiverDirectionTest {
+    @Test
+    fun downstreamFollowsTheBend() {
+        // Upstream runs north 1 km then east 1 km, so the water flows west then south.
+        val up = Geo.line(0.0 to 0.0, 0.0 to 1000.0, 1000.0 to 1000.0)
+        val c = Course("t", "t", upLane = up)
+        assertEquals(180.0, c.downstreamBearingAt(400.0), 1.0)   // on the north leg the water flows south
+        assertEquals(270.0, c.downstreamBearingAt(1600.0), 1.0)  // on the east leg it flows west
+        val u = c.downstreamUnitAt(400.0)
+        assertEquals(-1.0, u.n, 1e-3)
+        assertEquals(1.0, u.norm, 1e-9)
+    }
+}
