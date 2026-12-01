@@ -258,6 +258,8 @@ class RowController(
         // Keep any piece in progress before the session closes.
         if (engine.isRunning) runEngine { engine.endWorkout(it) }
         learnCurrentShape()
+        val riverU = _state.value.riverCurrent
+        val rowedCourse = course?.id
         val id = sessionId
         flush()
         val st = _state.value
@@ -279,6 +281,10 @@ class RowController(
                     avgSpm = if (duration > 0) st.strokes / duration * 60 else null,
                     currentSpeed = c.norm,
                     currentTowardsDeg = c.bearingDeg,
+                    riverU = riverU?.u,
+                    riverUSigma = riverU?.sigma,
+                    riverUMethod = riverU?.method?.name,
+                    courseId = rowedCourse,
                 ),
             )
         }

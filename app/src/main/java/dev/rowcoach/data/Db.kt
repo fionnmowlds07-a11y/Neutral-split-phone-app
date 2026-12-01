@@ -41,7 +41,7 @@ interface SessionDao {
 
 @Database(
     entities = [SessionEntity::class, SampleEntity::class, PieceEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class RowDb : RoomDatabase() {
@@ -49,7 +49,7 @@ abstract class RowDb : RoomDatabase() {
 
     companion object {
         fun create(ctx: Context) = Room.databaseBuilder(ctx, RowDb::class.java, "rowcoach.db")
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
 
         /** v2 (#13): course position on each sample. Nullable columns, so old rows stay valid. */
@@ -59,6 +59,16 @@ abstract class RowDb : RoomDatabase() {
                 db.execSQL("ALTER TABLE samples ADD COLUMN crossTrackM REAL")
                 db.execSQL("ALTER TABLE samples ADD COLUMN lane TEXT")
                 db.execSQL("ALTER TABLE samples ADD COLUMN onCourse INTEGER")
+            }
+        }
+
+        /** v3 (#14): the session's river-aligned current and course. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE sessions ADD COLUMN riverU REAL")
+                db.execSQL("ALTER TABLE sessions ADD COLUMN riverUSigma REAL")
+                db.execSQL("ALTER TABLE sessions ADD COLUMN riverUMethod TEXT")
+                db.execSQL("ALTER TABLE sessions ADD COLUMN courseId TEXT")
             }
         }
     }
