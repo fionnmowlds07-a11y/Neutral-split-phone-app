@@ -30,7 +30,21 @@ data class SessionEntity(
     val gaugeLevelM: Double? = null,
     val gaugeTempC: Double? = null,
     val gaugeTimeMs: Long? = null,
-)
+    /** "ERG" for a session rowed on a Concept2 PM5 (#28); null or "WATER" on the water. DB v5. */
+    val kind: String? = null,
+    /** Erg only (#28): PM5 workout ("2000 m", "500 m intervals"), averages and drag. DB v5. */
+    val ergWorkout: String? = null,
+    val avgWatts: Double? = null,
+    val calories: Int? = null,
+    val avgHeartRate: Int? = null,
+    val dragFactor: Int? = null,
+) {
+    val isErg get() = kind == KIND_ERG
+
+    companion object {
+        const val KIND_ERG = "ERG"
+    }
+}
 
 /** 1 Hz GPS samples. */
 @Entity(
@@ -62,6 +76,9 @@ data class SampleEntity(
     /** "UP" or "DOWN" lane. */
     val lane: String? = null,
     val onCourse: Boolean? = null,
+    /** Erg (#28): stroke power and heart rate from the PM5. DB v5. */
+    val watts: Int? = null,
+    val heartRate: Int? = null,
 )
 
 /** One completed piece of a workout (or an open Just Row piece). */

@@ -21,6 +21,7 @@ class RowCoachApp : Application() {
     lateinit var row: RowController; private set
     lateinit var courses: CourseRepository; private set
     lateinit var gauge: dev.rowcoach.gauge.GaugeRepository; private set
+    lateinit var erg: dev.rowcoach.erg.ErgController; private set
 
     override fun onCreate() {
         super.onCreate()
@@ -33,6 +34,7 @@ class RowCoachApp : Application() {
             dev.rowcoach.gauge.PrefsGaugeCache(this),
         )
         row = RowController(this, db.dao(), settings, appScope, courses, gauge)
+        erg = dev.rowcoach.erg.ErgController(this, db.dao(), appScope)
         appScope.launch { db.dao().deleteEmptyUnfinished() }
         appScope.launch { installBundledCourse() }
         getSystemService(NotificationManager::class.java).createNotificationChannel(

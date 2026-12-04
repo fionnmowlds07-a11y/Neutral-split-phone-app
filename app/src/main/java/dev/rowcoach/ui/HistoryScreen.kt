@@ -75,7 +75,7 @@ fun HistoryList(sessions: List<SessionEntity>, onOpen: (Long) -> Unit) {
                 ) {
                     Text(dateFmt.format(Instant.ofEpochMilli(s.startMs)), color = Accent, fontWeight = FontWeight.Bold)
                     val dist = s.waterDistanceM ?: s.distanceM
-                    Text(
+                    if (s.isErg) Text(ergHistoryLine(s), color = Color.White, fontSize = 18.sp) else Text(
                         "%.0f m · %s · %s /500%s".format(
                             dist, formatElapsed(s.durationSec), formatSplit(avgSplit(dist, s.durationSec)),
                             s.avgSpm?.let { " · %.1f spm".format(it) } ?: "",
@@ -175,6 +175,7 @@ fun SessionDetailContent(
     onShare: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    if (s.isErg) return ErgSessionDetail(s, samples, pieces, canShare, onExport, onShare, onDelete)
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp).verticalScroll(rememberScrollState())) {
         SectionTitle(dateFmt.format(Instant.ofEpochMilli(s.startMs)))
         // Unfinished sessions (app killed): derive totals from samples.
