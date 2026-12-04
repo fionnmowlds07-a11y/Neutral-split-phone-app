@@ -1,6 +1,11 @@
 package dev.rowcoach.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -66,14 +71,17 @@ fun ErgScreen() {
 }
 
 @Composable
-fun ErgScreenContent(s: ErgUi, actions: ErgActions) {
+fun ErgScreenContent(s: ErgUi, actions: ErgActions, initialPage: ErgPage = ErgPage.NUMBERS) {
     val linked = s.link == Link.CONNECTED || s.link == Link.RECONNECTING
     val live = s.live
+    var page by rememberSaveable { mutableStateOf(initialPage) }
     Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().padding(4.dp)) {
         ErgStatusBar(s)
+        if (linked) PageTabs(page) { page = it }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 !linked -> ConnectPanel(s, actions)
+                page == ErgPage.DRIVE -> DrivePanel(s.drive, Modifier.fillMaxSize())
                 live.state == WorkoutState.ENDED && !live.recording && live.pieces.isNotEmpty() -> ErgDonePanel(live)
                 live.state == WorkoutState.RESTING -> ErgRestPanel(live)
                 else -> ErgTiles(live, Modifier.fillMaxSize())
@@ -88,6 +96,25 @@ fun ErgScreenContent(s: ErgUi, actions: ErgActions) {
                     ChunkyButton("HOLD TO END\nSESSION", Modifier.weight(1f), color = Warn, onLongClick = { actions.endSession() }) {}
                 }
                 else -> ChunkyButton("DISCONNECT", Modifier.weight(1f), filled = false, color = Dim) { actions.disconnect() }
+            }
+        }
+    }
+}
+
+enum class ErgPage { NUMBERS, DRIVE }
+
+@Composable
+private fun PageTabs(page: ErgPage, onPick: (ErgPage) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        for (p in ErgPage.entries) {
+            val on = p == page
+            Box(
+                Modifier.weight(1f).height(40.dp).padding(horizontal = 3.dp)
+                    .background(if (on) Accent else Panel, RoundedCornerShape(8.dp))
+                    .clickable { onPick(p) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(p.name, color = if (on) Color.Black else Dim, fontSize = 16.sp, fontWeight = FontWeight.Black)
             }
         }
     }
