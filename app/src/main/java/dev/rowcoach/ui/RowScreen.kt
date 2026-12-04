@@ -86,6 +86,8 @@ interface RowActions {
     fun addCourseMark()
     fun finishCourse()
     fun cancelCourse()
+    /** MARK button while a raw capture runs (#2). */
+    fun markStroke() {}
 }
 
 @Composable
@@ -130,6 +132,7 @@ fun RowScreen(
                 ctl.finishCourseRecording(settings.activeCourseId ?: DEFAULT_COURSE_ID, s.courseName ?: DEFAULT_COURSE_NAME)
             }
             override fun cancelCourse() { ctl.cancelCourseRecording() }
+            override fun markStroke() { ctl.markStroke() }
         }
     }
     // Opened from Settings → Course → Record: start once GPS is running.
@@ -162,6 +165,8 @@ fun RowScreenContent(s: RowLive, settings: AppSettings, actions: RowActions, ini
                     else -> WorkoutArea(s, settings, ws, water, ::cycle)
                 }
             }
+            val capture = s.capture
+            if (capture != null && s.recorder.phase == CourseRecorder.Phase.IDLE) CaptureBar(capture) { actions.markStroke() }
             if (s.recorder.phase != CourseRecorder.Phase.IDLE) {
                 CourseRecordButtons(s.recorder, actions)
             } else Row(Modifier.fillMaxWidth()) {
@@ -325,6 +330,28 @@ private fun StatusBar(s: RowLive, onCurrentTap: () -> Unit) {
             text, color = if (unusual) Warn else Dim, fontSize = 13.sp,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp), textAlign = TextAlign.End,
         )
+    }
+}
+
+/**
+ * Raw capture status and the cox's MARK button (#2). The rate turns coral if the phone delivers
+ * well under the 200 Hz asked for, since catch analysis needs it.
+ */
+fun captureLabel(c: dev.rowcoach.service.CaptureLive): String {
+    val hz = c.accelHz?.let { "%.0f Hz".format(it) } ?: "starting…"
+    val size = "%.1f MB".format(c.fileBytes / 1e6)
+    return c.error?.let { "RAW · failed: $it" } ?: "RAW · $hz · $size"
+}
+
+@Composable
+private fun CaptureBar(c: dev.rowcoach.service.CaptureLive, onMark: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        val low = c.error != null || (c.accelHz != null && c.accelHz < 190)
+        Column(Modifier.weight(1f).padding(start = 6.dp)) {
+            Text(captureLabel(c), color = if (low) Warn else Dim, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(if (c.marks == 0) "Tap MARK on a checked stroke" else "${c.marks} marked", color = Dim, fontSize = 14.sp)
+        }
+        ChunkyButton("MARK", Modifier.weight(1f), filled = false, color = Color.White, onClick = onMark)
     }
 }
 

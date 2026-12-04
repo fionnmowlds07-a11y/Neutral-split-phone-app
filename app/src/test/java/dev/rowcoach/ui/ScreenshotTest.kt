@@ -208,6 +208,14 @@ class ScreenshotTest {
         RowScreenContent(rowing.copy(workout = WState.Idle(last, 2)), AppSettings(), noop)
     }
 
+    @Test fun rawCaptureMarking() = frame {
+        val piece = WState.Work(null, 0, 0, Interval(PieceKind.OPEN, 0.0, 0), 71.3, 287.0, 301.0, 30.0, null, null, false)
+        RowScreenContent(
+            rowing.copy(workout = piece, capture = dev.rowcoach.service.CaptureLive(accelHz = 199.7, marks = 3, fileBytes = 6_800_000)),
+            AppSettings(), noop,
+        )
+    }
+
     @Test fun courseRecordUp() = frame {
         val r = dev.rowcoach.course.CourseRecorder.State(
             phase = dev.rowcoach.course.CourseRecorder.Phase.UP, upFixes = 410, upLengthM = 1642.0,
@@ -271,7 +279,7 @@ class ScreenshotTest {
         }
         SessionDetailContent(
             SessionEntity(3, start, start + 900_000, 900.0, 3510.0, 3530.0, 360, 23.9, 0.42, 118.0),
-            samples, pieces, canShare = true, onExport = {}, onShare = {}, onDelete = {},
+            samples, pieces, canShare = true, rawCaptureBytes = 41_300_000, onExport = {}, onShare = {}, onDelete = {},
         )
     }
 }
