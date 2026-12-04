@@ -55,7 +55,7 @@ interface SessionDao {
 
 @Database(
     entities = [SessionEntity::class, SampleEntity::class, PieceEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class RowDb : RoomDatabase() {
@@ -63,7 +63,7 @@ abstract class RowDb : RoomDatabase() {
 
     companion object {
         fun create(ctx: Context) = Room.databaseBuilder(ctx, RowDb::class.java, "rowcoach.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .build()
 
         /** v2 (#13): course position on each sample. Nullable columns, so old rows stay valid. */
@@ -92,6 +92,20 @@ abstract class RowDb : RoomDatabase() {
                 db.execSQL("ALTER TABLE sessions ADD COLUMN gaugeLevelM REAL")
                 db.execSQL("ALTER TABLE sessions ADD COLUMN gaugeTempC REAL")
                 db.execSQL("ALTER TABLE sessions ADD COLUMN gaugeTimeMs INTEGER")
+            }
+        }
+
+        /** v5 (#28): erg sessions from a Concept2 PM5. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE sessions ADD COLUMN kind TEXT")
+                db.execSQL("ALTER TABLE sessions ADD COLUMN ergWorkout TEXT")
+                db.execSQL("ALTER TABLE sessions ADD COLUMN avgWatts REAL")
+                db.execSQL("ALTER TABLE sessions ADD COLUMN calories INTEGER")
+                db.execSQL("ALTER TABLE sessions ADD COLUMN avgHeartRate INTEGER")
+                db.execSQL("ALTER TABLE sessions ADD COLUMN dragFactor INTEGER")
+                db.execSQL("ALTER TABLE samples ADD COLUMN watts INTEGER")
+                db.execSQL("ALTER TABLE samples ADD COLUMN heartRate INTEGER")
             }
         }
     }
