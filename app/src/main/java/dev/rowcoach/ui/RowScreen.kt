@@ -60,6 +60,35 @@ fun metricValue(m: Metric, s: RowLive): String = when (m) {
     Metric.GROUND_DIST -> "%.0f".format(s.groundDistanceM)
     Metric.DPS -> s.spm?.takeIf { it > 5 }?.let { "%.1f".format(s.waterSpeed * 60 / it) } ?: "--"
     Metric.CURRENT -> s.current?.let { "%.2f".format(it.norm) } ?: "--"
+    Metric.TO_TURN -> courseProgress(s)?.takeIf { it.onCourse }?.toTurnM?.let { "%.0f".format(it) } ?: "--"
+    Metric.NEXT_MARK -> courseProgress(s)?.takeIf { it.onCourse }?.toNextMarkM?.let { "%.0f".format(it) } ?: "--"
+    Metric.CHAINAGE -> courseProgress(s)?.takeIf { it.onCourse }?.let { "%.0f".format(it.chainageM) } ?: "--"
+    Metric.OFF_LINE -> courseProgress(s)?.takeIf { it.onCourse }?.offLineM?.let { "%.0f".format(it) } ?: "--"
+}
+
+/** Where the boat is on the active course, or null with no course or no fix yet. */
+fun courseProgress(s: RowLive): dev.rowcoach.course.CourseProgress? {
+    val pos = s.coursePos ?: return null
+    val len = s.courseLengthM ?: return null
+    return dev.rowcoach.course.CourseProgress.of(s.courseLandmarks, len, pos)
+}
+
+/**
+ * Tile label; course tiles name the actual mark ("TO SPIN m", "→ BRIDGE m") and say when the
+ * boat is off the course, since their values then read "--".
+ */
+fun metricLabel(m: Metric, s: RowLive): String {
+    val p = courseProgress(s)
+    return when (m) {
+        Metric.TO_TURN, Metric.NEXT_MARK, Metric.CHAINAGE, Metric.OFF_LINE -> when {
+            p == null -> m.label
+            !p.onCourse -> m.label.substringBefore(" m") + " · OFF COURSE"
+            m == Metric.TO_TURN -> p.turn?.let { "TO ${it.name.uppercase()} m" } ?: m.label
+            m == Metric.NEXT_MARK -> p.nextMark?.let { "→ ${it.name.uppercase()} m" } ?: m.label
+            else -> m.label
+        }
+        else -> m.label
+    }
 }
 
 /** Everything the water screen can ask for; lets the UI be rendered with fake data. */
@@ -159,6 +188,10 @@ fun RowScreenContent(s: RowLive, settings: AppSettings, actions: RowActions, ini
     Box(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
         Column(Modifier.fillMaxSize().padding(4.dp)) {
             StatusBar(s) { ctl.startCalibration() }
+            val progress = courseProgress(s)
+            if (progress != null && s.recorder.phase == CourseRecorder.Phase.IDLE) {
+                CourseStrip(s.courseLandmarks, s.courseLengthM!!, progress, s.coursePos?.lane)
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     s.recorder.phase != CourseRecorder.Phase.IDLE -> CourseRecordPanel(s.recorder)
@@ -244,18 +277,18 @@ private fun Tiles(s: RowLive, settings: AppSettings, modifier: Modifier, cycle: 
         val t = settings.tiles
         if (landscape) {
             Row(Modifier.fillMaxSize()) {
-                BigTile(t[0].label, metricValue(t[0], s), Modifier.weight(1.4f).fillMaxSize(), Accent) { cycle(0) }
+                BigTile(metricLabel(t[0], s), metricValue(t[0], s), Modifier.weight(1.4f).fillMaxSize(), Accent) { cycle(0) }
                 Column(Modifier.weight(1f).fillMaxSize()) {
-                    for (i in 1..3) BigTile(t[i].label, metricValue(t[i], s), Modifier.weight(1f).fillMaxWidth()) { cycle(i) }
+                    for (i in 1..3) BigTile(metricLabel(t[i], s), metricValue(t[i], s), Modifier.weight(1f).fillMaxWidth()) { cycle(i) }
                 }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
-                BigTile(t[0].label, metricValue(t[0], s), Modifier.weight(1.5f).fillMaxWidth(), Accent) { cycle(0) }
-                BigTile(t[1].label, metricValue(t[1], s), Modifier.weight(1.2f).fillMaxWidth()) { cycle(1) }
+                BigTile(metricLabel(t[0], s), metricValue(t[0], s), Modifier.weight(1.5f).fillMaxWidth(), Accent) { cycle(0) }
+                BigTile(metricLabel(t[1], s), metricValue(t[1], s), Modifier.weight(1.2f).fillMaxWidth()) { cycle(1) }
                 Row(Modifier.weight(1f).fillMaxWidth()) {
-                    BigTile(t[2].label, metricValue(t[2], s), Modifier.weight(1f).fillMaxSize()) { cycle(2) }
-                    BigTile(t[3].label, metricValue(t[3], s), Modifier.weight(1f).fillMaxSize()) { cycle(3) }
+                    BigTile(metricLabel(t[2], s), metricValue(t[2], s), Modifier.weight(1f).fillMaxSize()) { cycle(2) }
+                    BigTile(metricLabel(t[3], s), metricValue(t[3], s), Modifier.weight(1f).fillMaxSize()) { cycle(3) }
                 }
             }
         }

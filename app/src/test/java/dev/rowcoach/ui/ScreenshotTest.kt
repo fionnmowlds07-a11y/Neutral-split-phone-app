@@ -208,6 +208,49 @@ class ScreenshotTest {
         RowScreenContent(rowing.copy(workout = WState.Idle(last, 2)), AppSettings(), noop)
     }
 
+    private val castleMarks = listOf(
+        dev.rowcoach.course.Landmark("Boathouse", 0.0, dev.rowcoach.course.LandmarkKind.BOATHOUSE),
+        dev.rowcoach.course.Landmark("Bridge", 1200.0, dev.rowcoach.course.LandmarkKind.MARK),
+        dev.rowcoach.course.Landmark("Head finish", 2500.0, dev.rowcoach.course.LandmarkKind.FINISH),
+        dev.rowcoach.course.Landmark("Spin", 3108.2, dev.rowcoach.course.LandmarkKind.SPIN),
+    )
+    private fun onCourse(
+        s: Double, h: dev.rowcoach.course.Heading, lane: dev.rowcoach.course.Lane?, off: Double = 4.0, on: Boolean = true,
+    ) = rowing.copy(
+        courseName = "Castleconnell – O'Briensbridge", courseLengthM = 3108.2, courseLandmarks = castleMarks,
+        coursePos = dev.rowcoach.course.CoursePosition(0.0, s, s, 0.0, heading = h, lane = lane, offLaneM = off, onCourse = on),
+    )
+    private val courseTiles = AppSettings(
+        tiles = listOf(dev.rowcoach.data.Metric.WATER_SPLIT, dev.rowcoach.data.Metric.SPM, dev.rowcoach.data.Metric.TO_TURN, dev.rowcoach.data.Metric.NEXT_MARK),
+    )
+
+    @Test fun courseStripUpLane() = frame {
+        RowScreenContent(onCourse(1640.0, dev.rowcoach.course.Heading.UP, dev.rowcoach.course.Lane.UP), courseTiles, noop)
+    }
+
+    @Test fun courseStripDownLane() = frame {
+        RowScreenContent(onCourse(960.0, dev.rowcoach.course.Heading.DOWN, dev.rowcoach.course.Lane.DOWN), courseTiles, noop)
+    }
+
+    @Test fun courseStripNearSpin() = frame {
+        RowScreenContent(
+            onCourse(3050.0, dev.rowcoach.course.Heading.UP, dev.rowcoach.course.Lane.UP, off = 11.0),
+            courseTiles.copy(tiles = listOf(dev.rowcoach.data.Metric.WATER_SPLIT, dev.rowcoach.data.Metric.TO_TURN, dev.rowcoach.data.Metric.CHAINAGE, dev.rowcoach.data.Metric.OFF_LINE)),
+            noop,
+        )
+    }
+
+    @Test fun courseStripOffCourse() = frame {
+        RowScreenContent(onCourse(700.0, dev.rowcoach.course.Heading.UP, null, off = 80.0, on = false), courseTiles, noop)
+    }
+
+    @Test fun courseStripLandscape() {
+        paparazzi.unsafeUpdateConfig(
+            pixel8Pro.copy(screenWidth = 2992, screenHeight = 1344, orientation = ScreenOrientation.LANDSCAPE),
+        )
+        frame { RowScreenContent(onCourse(1640.0, dev.rowcoach.course.Heading.UP, dev.rowcoach.course.Lane.UP), courseTiles, noop) }
+    }
+
     @Test fun rawCaptureMarking() = frame {
         val piece = WState.Work(null, 0, 0, Interval(PieceKind.OPEN, 0.0, 0), 71.3, 287.0, 301.0, 30.0, null, null, false)
         RowScreenContent(

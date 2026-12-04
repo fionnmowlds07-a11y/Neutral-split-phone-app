@@ -25,6 +25,14 @@ enum class Metric(val label: String) {
     GROUND_DIST("GPS m"),
     DPS("m/STROKE"),
     CURRENT("CURRENT m/s"),
+    /** Course mode (#17): metres to the spin going up, to the boathouse coming down. */
+    TO_TURN("TO TURN m"),
+    /** Course mode: metres to the next landmark ahead. */
+    NEXT_MARK("NEXT MARK m"),
+    /** Course mode: position on the course, metres from the boathouse. */
+    CHAINAGE("COURSE m"),
+    /** Course mode: distance from the lane being rowed, for steering practice. */
+    OFF_LINE("OFF LINE m"),
 }
 
 data class AppSettings(
