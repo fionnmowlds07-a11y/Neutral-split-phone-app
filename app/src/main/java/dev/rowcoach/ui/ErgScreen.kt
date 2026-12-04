@@ -81,6 +81,7 @@ fun ErgScreenContent(s: ErgUi, actions: ErgActions) {
         }
         Row(Modifier.fillMaxWidth()) {
             when {
+                s.link == Link.CONNECTING -> ChunkyButton("CANCEL", Modifier.weight(1f), filled = false, color = Dim) { actions.disconnect() }
                 !linked -> ChunkyButton("SEARCH AGAIN", Modifier.weight(1f), filled = false) { actions.rescan() }
                 live.recording -> {
                     ChunkyButton("HOLD TO\nDISCONNECT", Modifier.weight(1f), filled = false, color = Dim, onLongClick = { actions.disconnect() }) {}

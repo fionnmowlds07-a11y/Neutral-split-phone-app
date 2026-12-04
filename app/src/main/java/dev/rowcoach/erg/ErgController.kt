@@ -47,6 +47,8 @@ class ErgController(
 
     /** Address of the PM5 the rower chose; reconnect to it whenever the link drops. */
     private var target: String? = null
+    /** The link to [target] has been up at least once (else a drop means "still connecting"). */
+    private var wasReady = false
     private var sessionId: Long? = null
     private var lastFinishedId: Long? = null
     private val pending = mutableListOf<SampleEntity>()
@@ -97,7 +99,9 @@ class ErgController(
             client = null
             _state.value = ErgUi()
         }
-        thread?.quitSafely()
+        // Wait for the close to finish, so reopening the screen straight away can't have this
+        // close land on the new link.
+        thread?.let { it.quitSafely(); it.join(CLOSE_WAIT_MS) }
         thread = null; handler = null
     }
 
@@ -105,9 +109,12 @@ class ErgController(
         if (target == null) { _state.update { it.copy(found = emptyList()) }; scan() }
     }
 
-    fun connect(pm5: FoundPm5) = handler?.post {
+    fun connect(pm5: FoundPm5) = handler?.post { connectNow(pm5) }
+
+    private fun connectNow(pm5: FoundPm5) {
         prefs.edit().putString(KEY_ADDRESS, pm5.address).apply()
         target = pm5.address
+        wasReady = false
         client?.stopScan()
         _state.update { it.copy(link = Link.CONNECTING, deviceName = pm5.name) }
         client?.connect(pm5.address)
@@ -143,17 +150,19 @@ class ErgController(
         if (target != null) return
         val list = (_state.value.found.filter { it.address != pm5.address } + pm5).sortedByDescending { it.rssi }
         _state.update { it.copy(found = list) }
-        if (pm5.address == prefs.getString(KEY_ADDRESS, null)) connect(pm5)
+        // On this thread, so the next scan result already sees the target and doesn't connect again.
+        if (pm5.address == prefs.getString(KEY_ADDRESS, null)) connectNow(pm5)
     }
 
     override fun onReady(name: String) {
+        wasReady = true
         _state.update { it.copy(link = Link.CONNECTED, deviceName = name) }
     }
 
     override fun onDisconnected(status: Int) {
         val address = target ?: return
         // Keep the session open: the PM5 keeps counting, and its totals catch up on reconnect.
-        _state.update { it.copy(link = Link.RECONNECTING) }
+        _state.update { it.copy(link = if (wasReady) Link.RECONNECTING else Link.CONNECTING) }
         handler?.postDelayed({ if (target == address) client?.connect(address) }, RECONNECT_MS)
     }
 
@@ -270,5 +279,6 @@ class ErgController(
     companion object {
         private const val KEY_ADDRESS = "pm5_address"
         private const val RECONNECT_MS = 2000L
+        private const val CLOSE_WAIT_MS = 3000L
     }
 }
