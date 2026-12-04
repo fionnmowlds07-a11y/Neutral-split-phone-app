@@ -26,12 +26,14 @@ object Pm5 {
     val SPLIT_DATA: UUID = uuid(0x0037)
     val ADDITIONAL_SPLIT_DATA: UUID = uuid(0x0038)
     val WORKOUT_SUMMARY: UUID = uuid(0x0039)
+    /** Handle force through the drive, a few packets per stroke (#35). */
+    val FORCE_CURVE: UUID = uuid(0x003D)
     val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
     /** Subscribed in this order; general status first so the session can start as soon as possible. */
     val NOTIFY = listOf(
         GENERAL_STATUS, ADDITIONAL_STATUS, ADDITIONAL_STATUS_2, STROKE_DATA,
-        ADDITIONAL_STROKE_DATA, SPLIT_DATA, ADDITIONAL_SPLIT_DATA, WORKOUT_SUMMARY,
+        ADDITIONAL_STROKE_DATA, SPLIT_DATA, ADDITIONAL_SPLIT_DATA, WORKOUT_SUMMARY, FORCE_CURVE,
     )
 
     const val RATE_250_MS: Byte = 2
@@ -274,6 +276,20 @@ object Pm5 {
             workoutType = b.u8(17),
             avgPaceSec = b.u16(18).takeIf { it > 0 }?.let { it / 10.0 },
         )
+    }
+
+    /**
+     * 0x003D: one piece of a stroke's force curve. Byte 0: high nibble = packets in this curve,
+     * low nibble = 16-bit points in this packet; byte 1: sequence number; then the points.
+     */
+    data class ForceCurvePacket(val packets: Int, val sequence: Int, val points: List<Int>)
+
+    fun forceCurvePacket(b: ByteArray): ForceCurvePacket? {
+        if (b.size < 2) return null
+        val packets = b.u8(0) shr 4
+        val words = b.u8(0) and 0x0f
+        if (packets == 0 || b.size < 2 + 2 * words) return null
+        return ForceCurvePacket(packets, b.u8(1), List(words) { b.u16(2 + 2 * it) })
     }
 
     /** Workout type byte, for labels. */
