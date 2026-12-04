@@ -39,6 +39,8 @@ data class AppSettings(
     val savedWorkouts: List<Workout> = emptyList(),
     /** Id of the course in use (see CourseRepository), or null for "no course". */
     val activeCourseId: String? = null,
+    /** Developer: record raw sensors at 200 Hz to a capture file while a session records (#2). */
+    val recordRawSensors: Boolean = false,
 ) {
     companion object {
         val DEFAULT_TILES = listOf(Metric.WATER_SPLIT, Metric.SPM, Metric.ELAPSED, Metric.WATER_DIST)
@@ -55,6 +57,7 @@ class SettingsRepo(private val ctx: Context) {
         val fetchGauge = booleanPreferencesKey("fetch_gauge")
         val workouts = stringPreferencesKey("workouts")
         val activeCourse = stringPreferencesKey("active_course")
+        val rawSensors = booleanPreferencesKey("record_raw_sensors")
     }
 
     val flow: Flow<AppSettings> = ctx.dataStore.data.map { p ->
@@ -67,6 +70,7 @@ class SettingsRepo(private val ctx: Context) {
             beeps = p[K.beeps] ?: true,
             fetchGauge = p[K.fetchGauge] ?: true,
             activeCourseId = p[K.activeCourse]?.takeIf { it.isNotBlank() },
+            recordRawSensors = p[K.rawSensors] ?: false,
             savedWorkouts = p[K.workouts]?.split("\n")?.mapNotNull { Workout.decode(it) } ?: emptyList(),
         )
     }
@@ -76,6 +80,7 @@ class SettingsRepo(private val ctx: Context) {
     suspend fun setPieceUsesWater(v: Boolean) = ctx.dataStore.edit { it[K.pieceWater] = v }
     suspend fun setBeeps(v: Boolean) = ctx.dataStore.edit { it[K.beeps] = v }
     suspend fun setFetchGauge(v: Boolean) = ctx.dataStore.edit { it[K.fetchGauge] = v }
+    suspend fun setRecordRawSensors(v: Boolean) = ctx.dataStore.edit { it[K.rawSensors] = v }
 
     suspend fun saveWorkout(w: Workout) = ctx.dataStore.edit { p ->
         val list = p[K.workouts]?.split("\n")?.filter { it.isNotBlank() }.orEmpty()
