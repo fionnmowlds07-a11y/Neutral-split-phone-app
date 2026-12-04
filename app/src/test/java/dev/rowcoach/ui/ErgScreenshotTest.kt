@@ -18,6 +18,9 @@ import dev.rowcoach.erg.DriveLive
 import dev.rowcoach.erg.DriveStats
 import dev.rowcoach.erg.DurationType
 import dev.rowcoach.erg.hump
+import dev.rowcoach.erg.toDrive
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import dev.rowcoach.erg.ErgLive
 import dev.rowcoach.erg.ErgPiece
 import dev.rowcoach.erg.ErgUi
@@ -137,13 +140,35 @@ class ErgScreenshotTest {
                 startElapsedSec = i * 103.0, durationSec = listOf(101.9, 104.2, 104.6, 101.9)[i],
                 groundM = 500.0, waterM = 500.0, strokes = 51.0)
         }
-        SessionDetailContent(
-            SessionEntity(
-                4, start, start + 413_000, 412.6, 2000.0, null, 205, 29.8,
-                kind = SessionEntity.KIND_ERG, ergWorkout = "2000 m", avgWatts = 312.0, calories = 118,
-                avgHeartRate = 172, dragFactor = 118,
-            ),
-            samples, pieces, canShare = false, onExport = {}, onShare = {}, onDelete = {},
+        ErgSessionDetail(twoKSession, samples, pieces, canShare = false, onExport = {}, onShare = {}, onDelete = {}, strokes = twoKStrokes)
+    }
+
+    @Test fun ergHistoryDriveSummary() = frame {
+        androidx.compose.foundation.layout.Column(Modifier.padding(12.dp)) {
+            DriveSummary(dev.rowcoach.erg.SessionDrive.of(twoKStrokes.map { it.toDrive() })!!)
+        }
+    }
+
+    @Test fun ergHistoryDriveCharts() = frame {
+        androidx.compose.foundation.layout.Column(Modifier.padding(12.dp)) { DriveCharts(twoKStrokes.map { it.toDrive() }) }
+    }
+
+    private val twoKSession = SessionEntity(
+        4, start, start + 413_000, 412.6, 2000.0, null, 205, 29.8,
+        kind = SessionEntity.KIND_ERG, ergWorkout = "2000 m", avgWatts = 312.0, calories = 118,
+        avgHeartRate = 172, dragFactor = 118,
+    )
+
+    // A 2k that fades: peak force drops and slides later, the drive shortens in the third 500.
+    private val twoKStrokes = (0 until 205).map { i ->
+        val f = i / 204.0
+        val peak = 262 - 24 * f + 6 * sin(i * 1.7)
+        val peakAt = 0.36 + 0.12 * f
+        dev.rowcoach.data.ErgStrokeEntity(
+            sessionId = 4, idx = i, elapsedSec = i * 2.01, driveLengthM = 1.48 - 0.05 * f + 0.01 * sin(i * 2.3),
+            driveTimeSec = 0.70 + 0.05 * f, recoveryTimeSec = 1.30, strokeDistanceM = 9.76, peakForceLbs = peak,
+            avgForceLbs = peak * 0.6, workJ = 640 - 40 * f, watts = (330 - 30 * f).toInt(), spm = 30,
+            curve = hump(24, peak, peakAt).joinToString(","),
         )
     }
 

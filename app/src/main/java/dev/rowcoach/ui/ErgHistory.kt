@@ -20,7 +20,28 @@ import androidx.compose.ui.unit.sp
 import dev.rowcoach.data.PieceEntity
 import dev.rowcoach.data.SampleEntity
 import dev.rowcoach.data.SessionEntity
+import android.widget.Toast
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import dev.rowcoach.RowCoachApp
+import dev.rowcoach.data.ErgStrokeEntity
+import dev.rowcoach.erg.Curve
+import dev.rowcoach.erg.Drive
+import dev.rowcoach.erg.DriveStats
 import dev.rowcoach.erg.ErgPiece
+import dev.rowcoach.erg.SessionDrive
+import dev.rowcoach.erg.toDrive
+import dev.rowcoach.export.Exporters
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import dev.rowcoach.physics.formatElapsed
 import dev.rowcoach.physics.formatSplit
 import java.time.Instant
@@ -62,7 +83,26 @@ fun ErgSessionDetail(
     onExport: (String) -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit,
+    /** Per-stroke data (#35); loaded from the database when not given. */
+    strokes: List<ErgStrokeEntity>? = null,
 ) {
+    val ctx = LocalContext.current
+    var loaded by remember(s.id) { mutableStateOf(strokes) }
+    if (strokes == null) {
+        LaunchedEffect(s.id) { loaded = RowCoachApp.instance.db.dao().ergStrokes(s.id) }
+    }
+    val drives = remember(loaded) { loaded.orEmpty().map { it.toDrive() } }
+    val analysis = remember(drives) { SessionDrive.of(drives) }
+    val scope = rememberCoroutineScope()
+    fun exportStrokes() {
+        val rows = loaded.orEmpty()
+        scope.launch {
+            val uri = withContext(Dispatchers.IO) {
+                Exporters.saveToDownloads(ctx, Exporters.baseName(s) + "_strokes.csv", "text/csv", Exporters.ergStrokesCsv(rows))
+            }
+            Toast.makeText(ctx, if (uri != null) "Saved to Downloads/RowCoach" else "Export failed", Toast.LENGTH_SHORT).show()
+        }
+    }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp).verticalScroll(rememberScrollState())) {
         SectionTitle(ergDateFmt.format(Instant.ofEpochMilli(s.startMs)))
         Text("On the erg" + (s.ergWorkout?.let { " · $it" } ?: ""), color = Color.White, fontSize = 18.sp)
@@ -97,6 +137,8 @@ fun ErgSessionDetail(
             ErgResultsTable(pieces.map { it.toErgPiece() })
         }
 
+        if (analysis != null) DriveAnalysisSection(analysis, drives)
+
         Spacer(Modifier.height(12.dp))
         val xs = samples.map { it.elapsedSec }
         Text("Split /500", color = Dim)
@@ -121,6 +163,7 @@ fun ErgSessionDetail(
         Row(Modifier.fillMaxWidth()) {
             ChunkyButton("CSV", Modifier.weight(1f), filled = false) { onExport("csv") }
             ChunkyButton("TCX", Modifier.weight(1f), filled = false) { onExport("tcx") }
+            if (drives.isNotEmpty()) ChunkyButton("STROKES", Modifier.weight(1f), filled = false) { exportStrokes() }
         }
         if (canShare) {
             ChunkyButton("SHARE LAST EXPORT", Modifier.fillMaxWidth(), filled = false, color = Color.White, onClick = onShare)
@@ -131,3 +174,97 @@ fun ErgSessionDetail(
 }
 
 private val ergDateFmt = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM yyyy · HH:mm").withZone(java.time.ZoneId.systemDefault())
+
+/** Session drive analysis (#35): start vs end of the session, and the drive stroke by stroke. */
+@Composable
+private fun DriveAnalysisSection(a: SessionDrive, drives: List<Drive>) {
+    Spacer(Modifier.height(12.dp))
+    DriveSummary(a)
+    DriveCharts(drives)
+}
+
+/** Average curves and the start/end/all table. */
+@Composable
+internal fun DriveSummary(a: SessionDrive) {
+    Text("Drive · ${a.all.strokes} strokes", color = Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    val start = a.start
+    val end = a.end
+    val lines = listOfNotNull(
+        a.all.avgCurve?.let { CurveLine(it, Dim, 3f, dashed = true) },
+        start?.avgCurve?.let { CurveLine(it, Color.White.copy(alpha = 0.7f), 5f) },
+        end?.avgCurve?.let { CurveLine(it, Accent, 6f) },
+    )
+    Text(
+        if (start != null) "Average force curve: first quarter (white), last quarter (yellow), whole session (dashed)"
+        else "Average force curve for the session",
+        color = Dim, fontSize = 14.sp,
+    )
+    ForceCurveChart(lines, Modifier.fillMaxWidth().height(220.dp))
+    Spacer(Modifier.height(6.dp))
+
+    fun f(v: Double?, d: Int) = v?.let { "%.${d}f".format(it) } ?: "--"
+    fun diff(x: Double?, y: Double?, d: Int) = if (x == null || y == null) "" else {
+        val v = y - x
+        val shown = "%.${d}f".format(kotlin.math.abs(v))
+        if (shown.trim('0', '.').isEmpty()) "=" else (if (v > 0) "+" else "−") + shown
+    }
+    val rows: List<Triple<String, Int, (DriveStats) -> Double?>> = listOf(
+        Triple("Peak force lb", 0, { it.avgPeakLbs }),
+        Triple("Avg force lb", 0, { it.avgForceLbs }),
+        Triple("Peak at % drive", 0, { s -> s.avgPeakPosition?.times(100) }),
+        Triple("Front half %", 0, { s -> s.avgCurve?.let(Curve::frontLoad)?.times(100) }),
+        Triple("Drive length m", 2, { it.avgLengthM }),
+        Triple("Drive time s", 2, { it.avgDriveSec }),
+        Triple("Handle speed m/s", 2, { s -> if (s.avgDriveSec > 0.1) s.avgLengthM / s.avgDriveSec else null }),
+        Triple("Recovery s", 2, { s -> s.avgRecoverySec.takeIf { it > 0 } }),
+        Triple("Work J", 0, { it.avgWorkJ }),
+        Triple("Power W", 0, { it.avgWatts }),
+        Triple("Metres / stroke", 1, { it.avgStrokeDistanceM }),
+        Triple("Length spread cm", 1, { it.sdLengthM * 100 }),
+        Triple("Peak spread %", 1, { s -> if (s.avgPeakLbs > 0) s.sdPeakLbs / s.avgPeakLbs * 100 else null }),
+        Triple("Shape consistency %", 0, { it.shapeConsistency }),
+    )
+    @Composable
+    fun Cells(vararg v: String, color: Color = Color.White, bold: Boolean = false) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+            val weights = if (v.size == 5) listOf(2.1f, 1f, 1f, 1f, 1f) else listOf(2.1f, 1f)
+            v.forEachIndexed { i, text ->
+                Text(
+                    text, fontSize = 15.sp, maxLines = 1,
+                    color = if (i == 0 || (v.size == 5 && i == 3)) Dim else color,
+                    fontFamily = if (i == 0) FontFamily.Default else FontFamily.Monospace,
+                    fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+                    textAlign = if (i == 0) TextAlign.Start else TextAlign.End,
+                    modifier = Modifier.weight(weights[i]),
+                )
+            }
+        }
+    }
+    if (start != null && end != null) {
+        Cells("", "START", "END", "Δ", "ALL", color = Dim, bold = true)
+        for ((label, d, of) in rows) {
+            Cells(label, f(of(start), d), f(of(end), d), diff(of(start), of(end), d), f(of(a.all), d))
+        }
+        Text("Start and end are the first and last quarter of the strokes.", color = Dim, fontSize = 13.sp)
+    } else {
+        for ((label, d, of) in rows) Cells(label, f(of(a.all), d))
+    }
+
+}
+
+/** Peak force, drive length and peak position stroke by stroke. */
+@Composable
+internal fun DriveCharts(drives: List<Drive>) {
+    if (drives.size >= 2) {
+        val xs = drives.map { it.t }
+        Spacer(Modifier.height(8.dp))
+        Text("Peak force per stroke (lb)", color = Dim)
+        LineChart(xs, listOf(drives.map { it.peakForceLbs } to Accent), Modifier.fillMaxWidth().height(140.dp), yLabel = { "%.0f".format(it) })
+        Spacer(Modifier.height(8.dp))
+        Text("Drive length per stroke (m)", color = Dim)
+        LineChart(xs, listOf(drives.map { it.driveLengthM } to Color.White), Modifier.fillMaxWidth().height(140.dp), yLabel = { "%.2f".format(it) })
+        Spacer(Modifier.height(8.dp))
+        Text("Where the peak lands (% of drive)", color = Dim)
+        LineChart(xs, listOf(drives.map { it.peakPosition?.times(100) } to Good), Modifier.fillMaxWidth().height(140.dp), yLabel = { "%.0f".format(it) })
+    }
+}

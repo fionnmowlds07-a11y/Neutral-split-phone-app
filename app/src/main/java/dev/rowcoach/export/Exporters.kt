@@ -50,6 +50,20 @@ object Exporters {
         }
     }
 
+    /** Erg (#35): one row per stroke, force curve last as space-separated lbf. */
+    fun ergStrokesCsv(strokes: List<dev.rowcoach.data.ErgStrokeEntity>): String = buildString {
+        appendLine("stroke,elapsed_s,spm,watts,drive_length_m,drive_time_s,recovery_s,stroke_distance_m,peak_force_lbf,avg_force_lbf,work_j,force_curve_lbf")
+        for (s in strokes) {
+            appendLine(
+                listOf(
+                    (s.idx + 1).toString(), f(s.elapsedSec, 2), s.spm?.toString() ?: "", s.watts?.toString() ?: "",
+                    f(s.driveLengthM, 2), f(s.driveTimeSec, 2), f(s.recoveryTimeSec, 2), f(s.strokeDistanceM, 2),
+                    f(s.peakForceLbs, 1), f(s.avgForceLbs, 1), f(s.workJ, 1), s.curve.replace(",", " "),
+                ).joinToString(","),
+            )
+        }
+    }
+
     fun gpx(session: SessionEntity, samples: List<SampleEntity>): String = buildString {
         appendLine("""<?xml version="1.0" encoding="UTF-8"?>""")
         appendLine("""<gpx version="1.1" creator="RowCoach" xmlns="http://www.topografix.com/GPX/1/1">""")

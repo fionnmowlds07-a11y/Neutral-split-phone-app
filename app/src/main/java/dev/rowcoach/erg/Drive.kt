@@ -53,10 +53,20 @@ object Curve {
         }
     }
 
-    /** Where the peak is, 0 = catch, 1 = finish. */
+    /**
+     * Where the peak is, 0 = catch, 1 = finish. A parabola through the highest point and its
+     * neighbours places it between samples, so it isn't stuck in steps of one sample (~4 %).
+     */
     fun peakPosition(c: List<Double>): Double? {
         if (c.size < 2) return null
-        return c.indices.maxBy { c[it] }.toDouble() / (c.size - 1)
+        val i = c.indices.maxBy { c[it] }
+        var x = i.toDouble()
+        if (i in 1 until c.size - 1) {
+            val (a, b, d) = Triple(c[i - 1], c[i], c[i + 1])
+            val den = a - 2 * b + d
+            if (den < 0) x += (0.5 * (a - d) / den).coerceIn(-0.5, 0.5)
+        }
+        return x / (c.size - 1)
     }
 
     /** Average over peak: 1 for a flat-topped (rectangular) drive, 0.5 for a triangle. */
@@ -264,3 +274,28 @@ class DriveTracker {
         const val WINDOW = 10
     }
 }
+
+/**
+ * A whole session's strokes: everything, and the first and last quarter, to show what fades
+ * (peak force, length, a peak that slides later) as the session goes on.
+ */
+data class SessionDrive(val all: DriveStats, val start: DriveStats?, val end: DriveStats?) {
+    companion object {
+        /** Fewer strokes than this and the quarters are too small to compare. */
+        const val MIN_FOR_QUARTERS = 12
+
+        fun of(drives: List<Drive>): SessionDrive? {
+            val all = DriveStats.of(drives) ?: return null
+            if (drives.size < MIN_FOR_QUARTERS) return SessionDrive(all, null, null)
+            val q = drives.size / 4
+            return SessionDrive(all, DriveStats.of(drives.take(q)), DriveStats.of(drives.takeLast(q)))
+        }
+    }
+}
+
+fun dev.rowcoach.data.ErgStrokeEntity.toDrive() = Drive(
+    strokeCount = idx, t = elapsedSec, driveLengthM = driveLengthM, driveTimeSec = driveTimeSec,
+    recoveryTimeSec = recoveryTimeSec, strokeDistanceM = strokeDistanceM, peakForceLbs = peakForceLbs,
+    avgForceLbs = avgForceLbs, workJ = workJ, watts = watts, spm = spm,
+    curve = curve.split(",").mapNotNull { it.trim().toDoubleOrNull() },
+)
