@@ -15,6 +15,20 @@ class MigrationTest {
     val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), RowDb::class.java)
 
     @Test
+    fun v5GetsAnEmptyStrokesTable() {
+        helper.createDatabase("m6.db", 5).use { db ->
+            db.execSQL("INSERT INTO sessions (id, startMs, durationSec, distanceM, strokes, kind) VALUES (1, 0, 420, 2000, 210, 'ERG')")
+        }
+        helper.runMigrationsAndValidate("m6.db", 6, true, RowDb.MIGRATION_5_6).use { db ->
+            db.execSQL(
+                "INSERT INTO erg_strokes (sessionId, idx, elapsedSec, driveLengthM, driveTimeSec, recoveryTimeSec, " +
+                    "strokeDistanceM, peakForceLbs, avgForceLbs, workJ, curve) VALUES (1, 0, 2, 1.4, 0.8, 1.6, 10, 250, 150, 600, '0,250,0')",
+            )
+            db.query("SELECT COUNT(*) FROM erg_strokes").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
+        }
+    }
+
+    @Test
     fun v4SessionsSurviveV5AsWaterSessions() {
         helper.createDatabase("m5.db", 4).use { db ->
             db.execSQL("INSERT INTO sessions (id, startMs, durationSec, distanceM, strokes) VALUES (1, 0, 600, 2500, 240)")

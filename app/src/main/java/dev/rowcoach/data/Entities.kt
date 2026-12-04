@@ -106,3 +106,28 @@ data class PieceEntity(
     val groundSplit get() = if (groundM > 10) durationSec / groundM * 500 else null
     val avgSpm get() = if (durationSec > 1) strokes / durationSec * 60 else null
 }
+
+/** One erg stroke with its force curve (#35). DB v6. */
+@Entity(
+    tableName = "erg_strokes",
+    foreignKeys = [ForeignKey(SessionEntity::class, ["id"], ["sessionId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("sessionId")],
+)
+data class ErgStrokeEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sessionId: Long,
+    /** Order in the session, from 0. */
+    val idx: Int,
+    val elapsedSec: Double,
+    val driveLengthM: Double,
+    val driveTimeSec: Double,
+    val recoveryTimeSec: Double,
+    val strokeDistanceM: Double,
+    val peakForceLbs: Double,
+    val avgForceLbs: Double,
+    val workJ: Double,
+    val watts: Int? = null,
+    val spm: Int? = null,
+    /** Force curve points (lbf), comma-separated; empty when the curve didn't arrive. */
+    val curve: String = "",
+)

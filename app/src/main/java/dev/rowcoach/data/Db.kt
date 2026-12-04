@@ -18,6 +18,10 @@ interface SessionDao {
     @Update suspend fun update(s: SessionEntity)
     @Insert suspend fun insertSamples(s: List<SampleEntity>)
     @Insert suspend fun insertPiece(p: PieceEntity)
+    @Insert suspend fun insertErgStrokes(s: List<ErgStrokeEntity>)
+
+    @Query("SELECT * FROM erg_strokes WHERE sessionId = :id ORDER BY idx")
+    suspend fun ergStrokes(id: Long): List<ErgStrokeEntity>
 
     @Query("SELECT * FROM pieces WHERE sessionId = :id ORDER BY startElapsedSec")
     suspend fun pieces(id: Long): List<PieceEntity>
@@ -54,8 +58,8 @@ interface SessionDao {
 }
 
 @Database(
-    entities = [SessionEntity::class, SampleEntity::class, PieceEntity::class],
-    version = 5,
+    entities = [SessionEntity::class, SampleEntity::class, PieceEntity::class, ErgStrokeEntity::class],
+    version = 6,
     exportSchema = true,
 )
 abstract class RowDb : RoomDatabase() {
@@ -63,7 +67,7 @@ abstract class RowDb : RoomDatabase() {
 
     companion object {
         fun create(ctx: Context) = Room.databaseBuilder(ctx, RowDb::class.java, "rowcoach.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
             .build()
 
         /** v2 (#13): course position on each sample. Nullable columns, so old rows stay valid. */
@@ -106,6 +110,21 @@ abstract class RowDb : RoomDatabase() {
                 db.execSQL("ALTER TABLE sessions ADD COLUMN dragFactor INTEGER")
                 db.execSQL("ALTER TABLE samples ADD COLUMN watts INTEGER")
                 db.execSQL("ALTER TABLE samples ADD COLUMN heartRate INTEGER")
+            }
+        }
+
+        /** v6 (#35): every erg stroke with its force curve. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `erg_strokes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`sessionId` INTEGER NOT NULL, `idx` INTEGER NOT NULL, `elapsedSec` REAL NOT NULL, " +
+                        "`driveLengthM` REAL NOT NULL, `driveTimeSec` REAL NOT NULL, `recoveryTimeSec` REAL NOT NULL, " +
+                        "`strokeDistanceM` REAL NOT NULL, `peakForceLbs` REAL NOT NULL, `avgForceLbs` REAL NOT NULL, " +
+                        "`workJ` REAL NOT NULL, `watts` INTEGER, `spm` INTEGER, `curve` TEXT NOT NULL, " +
+                        "FOREIGN KEY(`sessionId`) REFERENCES `sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_erg_strokes_sessionId` ON `erg_strokes` (`sessionId`)")
             }
         }
     }
