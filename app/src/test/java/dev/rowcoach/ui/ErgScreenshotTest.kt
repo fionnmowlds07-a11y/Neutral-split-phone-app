@@ -13,7 +13,11 @@ import com.android.resources.ScreenOrientation
 import dev.rowcoach.data.PieceEntity
 import dev.rowcoach.data.SampleEntity
 import dev.rowcoach.data.SessionEntity
+import dev.rowcoach.erg.Drive
+import dev.rowcoach.erg.DriveLive
+import dev.rowcoach.erg.DriveStats
 import dev.rowcoach.erg.DurationType
+import dev.rowcoach.erg.hump
 import dev.rowcoach.erg.ErgLive
 import dev.rowcoach.erg.ErgPiece
 import dev.rowcoach.erg.ErgUi
@@ -142,4 +146,31 @@ class ErgScreenshotTest {
             samples, pieces, canShare = false, onExport = {}, onShare = {}, onDelete = {},
         )
     }
+
+    private fun drive(n: Int, peak: Double, peakAt: Double, length: Double, driveSec: Double, watts: Int) = Drive(
+        strokeCount = n, t = n * 2.0, driveLengthM = length, driveTimeSec = driveSec, recoveryTimeSec = 1.24,
+        strokeDistanceM = 9.6, peakForceLbs = peak, avgForceLbs = peak * 0.58, workJ = 610.0 + (peak - 240) * 2,
+        watts = watts, spm = 31, curve = hump(24, peak, peakAt).map { it.toDouble() },
+    )
+
+    // Peak force drifting late and lower on this stroke than the last: the kind of thing to spot.
+    private val driveLive = run {
+        val window = (1..10).map { drive(it, 236.0 + (it % 3) * 6, 0.38, 1.44 + (it % 2) * 0.02, 0.72, 270) }
+        DriveLive(
+            current = drive(12, 228.0, 0.52, 1.41, 0.76, 258),
+            last = drive(11, 246.0, 0.37, 1.46, 0.71, 281),
+            recent = DriveStats.of(window),
+        )
+    }
+
+    @Test fun ergDrive() = frame { ErgScreenContent(connected.copy(drive = driveLive), noop, initialPage = ErgPage.DRIVE) }
+
+    @Test fun ergDriveLandscape() {
+        paparazzi.unsafeUpdateConfig(
+            pixel8Pro.copy(screenWidth = 2992, screenHeight = 1344, orientation = ScreenOrientation.LANDSCAPE),
+        )
+        frame { ErgScreenContent(connected.copy(drive = driveLive), noop, initialPage = ErgPage.DRIVE) }
+    }
+
+    @Test fun ergDriveBeforeFirstStroke() = frame { ErgScreenContent(connected, noop, initialPage = ErgPage.DRIVE) }
 }

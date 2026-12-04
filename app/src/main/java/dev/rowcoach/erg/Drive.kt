@@ -127,6 +127,7 @@ data class DriveStats(
     val avgRecoverySec: Double,
     val avgWorkJ: Double,
     val avgStrokeDistanceM: Double,
+    val avgWatts: Double?,
     val avgPeakPosition: Double?,
     /** Standard deviations: how repeatable the strokes are. */
     val sdLengthM: Double,
@@ -155,6 +156,7 @@ data class DriveStats(
                 avgRecoverySec = drives.map { it.recoveryTimeSec }.filter { it > 0 }.takeIf { it.isNotEmpty() }?.average() ?: 0.0,
                 avgWorkJ = drives.map { it.workJ }.average(),
                 avgStrokeDistanceM = drives.map { it.strokeDistanceM }.average(),
+                avgWatts = drives.mapNotNull { it.watts?.toDouble() }.takeIf { it.isNotEmpty() }?.average(),
                 avgPeakPosition = drives.mapNotNull { it.peakPosition }.takeIf { it.isNotEmpty() }?.average(),
                 sdLengthM = sd(drives.map { it.driveLengthM }),
                 sdPeakLbs = sd(drives.map { it.peakForceLbs }),

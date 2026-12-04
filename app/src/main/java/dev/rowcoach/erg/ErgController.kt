@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
+import dev.rowcoach.data.ErgStrokeEntity
 import dev.rowcoach.data.PieceEntity
 import dev.rowcoach.data.SampleEntity
 import dev.rowcoach.data.SessionDao
@@ -23,6 +24,8 @@ data class ErgUi(
     val deviceName: String? = null,
     val found: List<FoundPm5> = emptyList(),
     val live: ErgLive = ErgLive(),
+    /** This drive, the last one and recent averages (#35). */
+    val drive: DriveLive = DriveLive(),
     /** Id of the session being recorded, or the last one finished on this screen. */
     val sessionId: Long? = null,
 )
@@ -44,6 +47,10 @@ class ErgController(
     private var handler: Handler? = null
     private var client: Pm5Client? = null
     private var session = ErgSession()
+    private var drive = DriveTracker()
+    /** Phone-clock start of the session being recorded, and the next stroke's index in it. */
+    private var sessionStartT: Double? = null
+    private var strokeIdx = 0
 
     /** Address of the PM5 the rower chose; reconnect to it whenever the link drops. */
     private var target: String? = null
@@ -79,6 +86,7 @@ class ErgController(
         client = Pm5Client(ctx, h, this)
         h.post {
             session = ErgSession()
+            drive = DriveTracker()
             _state.value = ErgUi()
             scan()
         }
@@ -172,19 +180,42 @@ class ErgController(
             Pm5.GENERAL_STATUS -> Pm5.generalStatus(bytes)?.let { session.onGeneral(it, t) }
             Pm5.ADDITIONAL_STATUS -> Pm5.additionalStatus(bytes)?.let { session.onAdditional(it, t) }
             Pm5.ADDITIONAL_STATUS_2 -> Pm5.additionalStatus2(bytes)?.let { session.onAdditional2(it) }
-            Pm5.STROKE_DATA -> Pm5.strokeData(bytes)?.let { session.onStroke(it, t) }
-            Pm5.ADDITIONAL_STROKE_DATA -> Pm5.additionalStrokeData(bytes)?.let { session.onStrokePower(it, t) }
+            Pm5.STROKE_DATA -> Pm5.strokeData(bytes)?.let {
+                session.onStroke(it, t)
+                drive.onStroke(it, sessionStartT?.let { s -> t - s } ?: 0.0, session.live.spm)
+            }
+            Pm5.ADDITIONAL_STROKE_DATA -> Pm5.additionalStrokeData(bytes)?.let { session.onStrokePower(it, t); drive.onPower(it) }
+            Pm5.FORCE_CURVE -> Pm5.forceCurvePacket(bytes)?.let { drive.onCurvePacket(it) }
             Pm5.SPLIT_DATA -> Pm5.splitData(bytes)?.let { session.onSplit(it, t) }
             Pm5.ADDITIONAL_SPLIT_DATA -> Pm5.additionalSplitData(bytes)?.let { session.onSplit2(it) }
             Pm5.WORKOUT_SUMMARY -> Pm5.workoutSummary(bytes)?.let { session.onSummary(it, t) }
         }
         drain()
+        storeStrokes()
         publish()
     }
 
     private fun publish() {
         val live = session.live
-        _state.update { it.copy(live = live, sessionId = sessionId ?: lastFinishedId) }
+        val d = drive.live
+        _state.update { it.copy(live = live, drive = d, sessionId = sessionId ?: lastFinishedId) }
+    }
+
+    /** Saves finished strokes to the session being recorded; outside a session they're only shown. */
+    private fun storeStrokes() {
+        if (drive.finished.isEmpty()) return
+        val done = drive.finished.toList()
+        drive.finished.clear()
+        val id = sessionId ?: return
+        val rows = done.map { d ->
+            ErgStrokeEntity(
+                sessionId = id, idx = strokeIdx++, elapsedSec = d.t, driveLengthM = d.driveLengthM,
+                driveTimeSec = d.driveTimeSec, recoveryTimeSec = d.recoveryTimeSec, strokeDistanceM = d.strokeDistanceM,
+                peakForceLbs = d.peakForceLbs, avgForceLbs = d.avgForceLbs, workJ = d.workJ, watts = d.watts, spm = d.spm,
+                curve = d.curve.joinToString(",") { "%.0f".format(it) },
+            )
+        }
+        scope.launch { dao.insertErgStrokes(rows) }
     }
 
     // ---- Recording -----------------------------------------------------------------------------
@@ -206,6 +237,10 @@ class ErgController(
                     )
                 }
                 lastFinishedId = null
+                sessionStartT = e.t
+                strokeIdx = 0
+                // Strokes from before the session (warming up) aren't part of it.
+                drive.finished.clear()
             }
             is ErgSession.Event.Piece -> {
                 val id = sessionId ?: continue
@@ -224,6 +259,9 @@ class ErgController(
             }
             is ErgSession.Event.Finished -> {
                 flush()
+                drive.flush()
+                storeStrokes()
+                sessionStartT = null
                 val id = sessionId ?: continue
                 sessionId = null
                 lastFinishedId = id
