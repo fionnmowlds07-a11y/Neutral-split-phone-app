@@ -279,7 +279,7 @@ class ScreenshotTest {
         }
         SessionDetailContent(
             SessionEntity(3, start, start + 900_000, 900.0, 3510.0, 3530.0, 360, 23.9, 0.42, 118.0),
-            samples, pieces, canShare = true, onExport = {}, onShare = {}, onDelete = {},
+            samples, pieces, canShare = true, rawCaptureBytes = 41_300_000, onExport = {}, onShare = {}, onDelete = {},
         )
     }
 }
