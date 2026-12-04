@@ -13,6 +13,7 @@ import android.location.LocationRequest
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
+import dev.rowcoach.capture.CaptureFormat
 import dev.rowcoach.data.PieceEntity
 import dev.rowcoach.course.Course
 import dev.rowcoach.course.CoursePosition
@@ -102,6 +103,8 @@ data class RowLive(
     val gauge: dev.rowcoach.gauge.GaugeState? = null,
     /** Highest gauge level in any logged session, to flag unusual water. */
     val maxLoggedGaugeM: Double? = null,
+    /** Raw sensor capture running for this session (#2), or null. */
+    val capture: CaptureLive? = null,
 )
 
 /**
@@ -164,6 +167,17 @@ class RowController(
             }
         }
     }
+    /** Raw sensor capture (#2): enabled in Settings, runs while a session records. Sensor thread only. */
+    private var captureEnabled = false
+    private var rawCapture: RawCapture? = null
+    private val captureTicker = object : Runnable {
+        override fun run() {
+            val c = rawCapture ?: return
+            _state.update { it.copy(capture = c.tick()) }
+            handler?.postDelayed(this, 5_000)
+        }
+    }
+
     /** Hybrid distance (course while on course, GPS while off) and the last values it was built from. */
     private var trackDist = 0.0
     private var lastCourseDist: Double? = null
@@ -231,6 +245,7 @@ class RowController(
         engine.useWaterDistance = s.pieceUsesWater
         beeper.enabled = s.beeps
         fetchGauge = s.fetchGauge
+        captureEnabled = s.recordRawSensors
         if (s.activeCourseId != courseId) {
             courseId = s.activeCourseId
             course = s.activeCourseId?.let { courses.get(it) }
@@ -288,6 +303,34 @@ class RowController(
                 ),
             )
         }
+        if (captureEnabled) startCapture(sessionId!!)
+    }
+
+    private fun startCapture(id: Long) {
+        val h = handler ?: return
+        val c = runCatching { RawCapture(ctx, sm, h, id, recordStartWall) }
+            .onFailure { android.util.Log.e("RowCoach", "Raw capture failed to start", it) }
+            .getOrNull() ?: return
+        rawCapture = c
+        c.start()
+        _state.update { it.copy(capture = c.live) }
+        h.postDelayed(captureTicker, 5_000)
+    }
+
+    /** Unregisters the capture's sensors; the file is finished off the sensor thread. */
+    private fun stopCapture() {
+        val c = rawCapture ?: return
+        rawCapture = null
+        handler?.removeCallbacks(captureTicker)
+        val w = c.stop()
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) { w.close() }
+        _state.update { it.copy(capture = null) }
+    }
+
+    /** Cox's MARK button: flags this moment in the raw capture ("that stroke felt checked"). */
+    fun markStroke() = handler?.post {
+        val c = rawCapture ?: return@post
+        _state.update { it.copy(capture = c.mark()) }
     }
 
     fun stopRecording() = handler?.post { finishRecordingOnThread() }
@@ -303,6 +346,7 @@ class RowController(
         val id = sessionId
         flush()
         val st = _state.value
+        stopCapture()
         recordStartT = null
         sessionId = null
         _state.update { it.copy(recording = false) }
@@ -386,7 +430,16 @@ class RowController(
             }
         }
         val ws = engine.state
-        if (_state.value.workout != ws) _state.update { it.copy(workout = ws) }
+        val prev = _state.value.workout
+        if (prev != ws) {
+            rawCapture?.let { c ->
+                val wasWork = prev as? WState.Work
+                val isWork = ws as? WState.Work
+                if (wasWork != null && wasWork.index != isWork?.index) c.marker(CaptureFormat.Marker.PIECE_END, wasWork.index)
+                if (isWork != null && isWork.index != wasWork?.index) c.marker(CaptureFormat.Marker.PIECE_START, isWork.index)
+            }
+            _state.update { it.copy(workout = ws) }
+        }
     }
 
     fun armWorkout(w: Workout) = handler?.post { workoutName = w.name; runEngine { engine.arm(w) } }
@@ -466,10 +519,12 @@ class RowController(
     fun startCalibration() = handler?.post {
         calibrator.reset()
         calStartT = null
+        rawCapture?.marker(CaptureFormat.Marker.DRIFT_START)
         _state.update { it.copy(cal = CalState.Running(0.0, calTotal, 0)) }
     }
 
     fun cancelCalibration() = handler?.post {
+        if (_state.value.cal is CalState.Running) rawCapture?.marker(CaptureFormat.Marker.DRIFT_END)
         calStartT = null
         _state.update { it.copy(cal = CalState.Idle) }
     }
@@ -536,6 +591,7 @@ class RowController(
         val t = loc.elapsedRealtimeNanos / 1e9
         if (t <= lastFixT) return
         lastFixT = t
+        rawCapture?.gnss(loc)
         val speed = if (loc.hasSpeed()) loc.speed.toDouble() else null
         val bearingOk = loc.hasBearing() && (speed ?: 0.0) >= 0.3 &&
             (!loc.hasBearingAccuracy() || loc.bearingAccuracyDegrees < 45f)
@@ -560,6 +616,7 @@ class RowController(
             val el = t - t0
             cal = if (el >= cal.totalSec) {
                 calStartT = null
+                rawCapture?.marker(CaptureFormat.Marker.DRIFT_END)
                 val res = calibrator.result()
                 val c = course; val pos = tracker?.position
                 if (c != null && pos != null && pos.onCourse) {

@@ -95,7 +95,14 @@ object Exporters {
     }
 
     /** Saves into Downloads/RowCoach (no storage permission needed on Android 10+). */
-    fun saveToDownloads(ctx: Context, fileName: String, mime: String, content: String): Uri? {
+    fun saveToDownloads(ctx: Context, fileName: String, mime: String, content: String): Uri? =
+        saveToDownloads(ctx, fileName, mime) { it.write(content.toByteArray()) }
+
+    /** Copies a file (e.g. a raw capture) into Downloads/RowCoach. */
+    fun copyToDownloads(ctx: Context, fileName: String, mime: String, file: java.io.File): Uri? =
+        saveToDownloads(ctx, fileName, mime) { out -> file.inputStream().use { it.copyTo(out) } }
+
+    private fun saveToDownloads(ctx: Context, fileName: String, mime: String, write: (java.io.OutputStream) -> Unit): Uri? {
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, fileName)
             put(MediaStore.Downloads.MIME_TYPE, mime)
@@ -104,7 +111,7 @@ object Exporters {
         }
         val resolver = ctx.contentResolver
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
-        resolver.openOutputStream(uri)?.use { it.write(content.toByteArray()) }
+        resolver.openOutputStream(uri)?.use(write)
         values.clear()
         values.put(MediaStore.Downloads.IS_PENDING, 0)
         resolver.update(uri, values, null, null)

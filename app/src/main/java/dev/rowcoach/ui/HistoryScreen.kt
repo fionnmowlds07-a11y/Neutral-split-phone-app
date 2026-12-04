@@ -98,11 +98,14 @@ fun SessionDetailScreen(id: Long, onDeleted: () -> Unit) {
     var pieces by remember { mutableStateOf<List<PieceEntity>>(emptyList()) }
     var confirmDelete by remember { mutableStateOf(false) }
     var lastUri by remember { mutableStateOf<Uri?>(null) }
+    val captureFile = remember(id) { dev.rowcoach.service.CaptureFiles.forSession(ctx, id) }
+    var captureBytes by remember { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(id) {
         session = dao.session(id)
         samples = dao.samples(id)
         pieces = dao.pieces(id)
+        captureBytes = withContext(Dispatchers.IO) { captureFile.takeIf { it.exists() }?.length() }
     }
     val s = session ?: return
 
@@ -114,6 +117,7 @@ fun SessionDetailScreen(id: Long, onDeleted: () -> Unit) {
                     "csv" -> Exporters.saveToDownloads(ctx, "$name.csv", "text/csv", Exporters.samplesCsv(samples)).also {
                         if (pieces.isNotEmpty()) Exporters.saveToDownloads(ctx, "${name}_pieces.csv", "text/csv", Exporters.piecesCsv(pieces))
                     }
+                    "raw" -> Exporters.copyToDownloads(ctx, "$name.rcap.gz", "application/gzip", captureFile)
                     "gpx" -> Exporters.saveToDownloads(ctx, "$name.gpx", "application/gpx+xml", Exporters.gpx(s, samples))
                     else -> Exporters.saveToDownloads(ctx, "$name.tcx", "application/vnd.garmin.tcx+xml", Exporters.tcx(s, samples))
                 }
@@ -135,6 +139,7 @@ fun SessionDetailScreen(id: Long, onDeleted: () -> Unit) {
     SessionDetailContent(
         s, samples, pieces,
         canShare = lastUri != null,
+        rawCaptureBytes = captureBytes,
         onExport = ::export,
         onShare = { lastUri?.let(::share) },
         onDelete = { confirmDelete = true },
@@ -146,7 +151,13 @@ fun SessionDetailScreen(id: Long, onDeleted: () -> Unit) {
             title = { Text("Delete this session?") },
             text = { Text("This can't be undone.") },
             confirmButton = {
-                TextButton({ scope.launch { dao.delete(id); confirmDelete = false; onDeleted() } }) { Text("Delete", color = Warn) }
+                TextButton({
+                    scope.launch {
+                        dao.delete(id)
+                        withContext(Dispatchers.IO) { captureFile.delete() }
+                        confirmDelete = false; onDeleted()
+                    }
+                }) { Text("Delete", color = Warn) }
             },
             dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
         )
@@ -159,6 +170,7 @@ fun SessionDetailContent(
     samples: List<SampleEntity>,
     pieces: List<PieceEntity>,
     canShare: Boolean,
+    rawCaptureBytes: Long? = null,
     onExport: (String) -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit,
@@ -228,6 +240,11 @@ fun SessionDetailContent(
             ChunkyButton("CSV", Modifier.weight(1f), filled = false) { onExport("csv") }
             ChunkyButton("GPX", Modifier.weight(1f), filled = false) { onExport("gpx") }
             ChunkyButton("TCX", Modifier.weight(1f), filled = false) { onExport("tcx") }
+        }
+        if (rawCaptureBytes != null) {
+            ChunkyButton(
+                "RAW SENSORS (%.1f MB)".format(rawCaptureBytes / 1e6), Modifier.fillMaxWidth(), filled = false, color = Dim,
+            ) { onExport("raw") }
         }
         if (canShare) {
             ChunkyButton("SHARE LAST EXPORT", Modifier.fillMaxWidth(), filled = false, color = Color.White, onClick = onShare)

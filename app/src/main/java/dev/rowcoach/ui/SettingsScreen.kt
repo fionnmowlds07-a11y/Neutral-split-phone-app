@@ -98,6 +98,19 @@ fun SettingsScreen(s: AppSettings, onRecordCourse: (CourseRecorder.Mode) -> Unit
         Text(dev.rowcoach.gauge.Opw.ATTRIBUTION, color = Dim, fontSize = 12.sp)
         androidx.compose.foundation.layout.Spacer(Modifier.padding(6.dp))
 
+        Text("Developer: record raw sensors", color = Color.White, fontSize = 18.sp, modifier = Modifier.padding(top = 12.dp))
+        Text(
+            "Saves the accelerometer, gyroscope and orientation at 200 Hz, plus every GPS fix, while a session records. " +
+                "Used to tune catch analysis on a computer. Tens of MB per hour (the size shows while recording); export it from the session in History. " +
+                "Adds a MARK button to the water screen: tap it when a stroke feels checked.",
+            color = Dim, fontSize = 14.sp,
+        )
+        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth()) {
+            ChunkyButton("ON", Modifier.weight(1f), filled = s.recordRawSensors) { scope.launch { RowCoachApp.instance.settings.setRecordRawSensors(true) } }
+            ChunkyButton("OFF", Modifier.weight(1f), filled = !s.recordRawSensors) { scope.launch { RowCoachApp.instance.settings.setRecordRawSensors(false) } }
+        }
+        androidx.compose.foundation.layout.Spacer(Modifier.padding(6.dp))
+
         ChunkyButton("RESET DISPLAY LAYOUT", Modifier.fillMaxWidth(), filled = false) {
             scope.launch { RowCoachApp.instance.settings.setTiles(AppSettings.DEFAULT_TILES) }
         }
