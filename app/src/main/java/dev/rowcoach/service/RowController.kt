@@ -83,6 +83,8 @@ data class RowLive(
     /** Name and length of the active course, if one is set. */
     val courseName: String? = null,
     val courseLengthM: Double? = null,
+    /** Landmarks of the active course, for the course strip and mark distances (#17). */
+    val courseLandmarks: List<dev.rowcoach.course.Landmark> = emptyList(),
     /** Message after saving a course or a failed attempt, shown once by the UI. */
     val courseMessage: String? = null,
     /** Where the boat is on the active course (#13), or null with no course / no fix yet. */
@@ -239,7 +241,7 @@ class RowController(
             // "never go backwards" clamp hold the old basis.
             lastProg = null
             val c = course
-            _state.update { it.copy(courseName = c?.name, courseLengthM = c?.lengthM) }
+            _state.update { it.copy(courseName = c?.name, courseLengthM = c?.lengthM, courseLandmarks = c?.landmarks.orEmpty()) }
         }
     }
 
@@ -431,6 +433,7 @@ class RowController(
         _state.update {
             it.copy(
                 recorder = recorder.state, courseName = saved.name, courseLengthM = saved.lengthM,
+                courseLandmarks = saved.landmarks,
                 courseMessage = "Saved ${saved.name} (v${saved.version}, %.0f m)".format(saved.lengthM),
             )
         }
