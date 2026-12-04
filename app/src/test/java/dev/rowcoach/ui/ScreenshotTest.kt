@@ -79,7 +79,7 @@ class ScreenshotTest {
         RowCoachTheme { Box(Modifier.fillMaxSize().background(Color.Black)) { content() } }
     }
 
-    @Test fun home() = frame { HomeScreen({}, {}, {}) }
+    @Test fun home() = frame { HomeScreen({}, {}, {}, {}) }
 
     @Test fun waterRowing() = frame { RowScreenContent(rowing, AppSettings(), noop) }
 

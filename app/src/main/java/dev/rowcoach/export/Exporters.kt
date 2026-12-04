@@ -23,7 +23,7 @@ object Exporters {
         "rowcoach_${fileStamp.format(Instant.ofEpochMilli(s.startMs))}"
 
     fun samplesCsv(samples: List<SampleEntity>): String = buildString {
-        appendLine("time_utc,elapsed_s,lat,lon,accuracy_m,gps_speed_mps,water_speed_mps,spm,gps_dist_m,water_dist_m,current_e_mps,current_n_mps,drifting,piece,chainage_m,cross_track_m,lane,on_course")
+        appendLine("time_utc,elapsed_s,lat,lon,accuracy_m,gps_speed_mps,water_speed_mps,spm,gps_dist_m,water_dist_m,current_e_mps,current_n_mps,drifting,piece,chainage_m,cross_track_m,lane,on_course,watts,heart_rate")
         for (s in samples) {
             appendLine(
                 listOf(
@@ -31,6 +31,7 @@ object Exporters {
                     f(s.groundSpeed), f(s.waterSpeed), f(s.spm, 1), f(s.distanceM, 1), f(s.waterDistanceM, 1),
                     f(s.currentE), f(s.currentN), if (s.drifting) "1" else "0", s.piece?.let { (it + 1).toString() } ?: "",
                     f(s.chainageM, 1), f(s.crossTrackM, 1), s.lane ?: "", s.onCourse?.let { if (it) "1" else "0" } ?: "",
+                    s.watts?.toString() ?: "", s.heartRate?.toString() ?: "",
                 ).joinToString(","),
             )
         }
@@ -76,7 +77,7 @@ object Exporters {
         appendLine("""<Lap StartTime="${iso(session.startMs)}">""")
         appendLine("<TotalTimeSeconds>${f(session.durationSec, 1)}</TotalTimeSeconds>")
         appendLine("<DistanceMeters>${f(session.distanceM, 1)}</DistanceMeters>")
-        appendLine("<Calories>0</Calories>")
+        appendLine("<Calories>${session.calories ?: 0}</Calories>")
         appendLine("<Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod>")
         appendLine("<Track>")
         for (s in samples) {
@@ -85,10 +86,12 @@ object Exporters {
                 append("<Position><LatitudeDegrees>${f(s.lat, 7)}</LatitudeDegrees><LongitudeDegrees>${f(s.lon, 7)}</LongitudeDegrees></Position>")
             }
             append("<DistanceMeters>${f(s.distanceM, 1)}</DistanceMeters>")
+            s.heartRate?.let { append("<HeartRateBpm><Value>$it</Value></HeartRateBpm>") }
             s.spm?.let { append("<Cadence>${it.toInt().coerceIn(0, 254)}</Cadence>") }
             val speed = s.waterSpeed ?: s.groundSpeed
             append("<Extensions><ns3:TPX>")
             speed?.let { append("<ns3:Speed>${f(it)}</ns3:Speed>") }
+            s.watts?.let { append("<ns3:Watts>$it</ns3:Watts>") }
             appendLine("</ns3:TPX></Extensions></Trackpoint>")
         }
         appendLine("</Track></Lap></Activity></Activities></TrainingCenterDatabase>")

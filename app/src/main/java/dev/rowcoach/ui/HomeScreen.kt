@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun HomeScreen(onWater: () -> Unit, onHistory: () -> Unit, onSettings: () -> Unit) {
+fun HomeScreen(onWater: () -> Unit, onErg: () -> Unit, onHistory: () -> Unit, onSettings: () -> Unit) {
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp),
         verticalArrangement = Arrangement.Center,
@@ -26,6 +26,7 @@ fun HomeScreen(onWater: () -> Unit, onHistory: () -> Unit, onSettings: () -> Uni
         Text("GPS speed with the river current removed", color = Dim, fontSize = 16.sp)
         Spacer(Modifier.height(32.dp))
         ChunkyButton("ON THE WATER", Modifier.fillMaxWidth().height(120.dp), color = Accent, onClick = onWater)
+        ChunkyButton("ON THE ERG", Modifier.fillMaxWidth().height(96.dp), filled = false, color = Accent, onClick = onErg)
         ChunkyButton("HISTORY", Modifier.fillMaxWidth(), filled = false, color = Color.White, onClick = onHistory)
         ChunkyButton("SETTINGS", Modifier.fillMaxWidth(), filled = false, color = Dim, onClick = onSettings)
     }
